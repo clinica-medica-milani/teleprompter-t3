@@ -1,0 +1,80 @@
+package br.com.caetanomilani.telepromptert3.data
+
+import android.content.Context
+import br.com.caetanomilani.telepromptert3.controller.BindingMap
+
+enum class OrientationMode(val label: String) {
+    FREE("Livre (sensor)"), PORTRAIT("Travar em pé"), LANDSCAPE("Travar deitado")
+}
+
+data class PrompterSettings(
+    val fontSp: Int = 48,
+    val marginPct: Int = 10,
+    val speed: Int = 30,
+    val mirrorH: Boolean = true,
+    val mirrorV: Boolean = false,
+    val guideOn: Boolean = true,
+    val guidePct: Int = 35,
+    val countdown: Int = 3,
+    val brightnessSystem: Boolean = true,
+    val brightness: Int = 80,
+    val orientation: OrientationMode = OrientationMode.FREE,
+    val lockOnPlay: Boolean = true,
+) {
+    fun sanitized() = copy(
+        fontSp = fontSp.coerceIn(24, 96),
+        marginPct = marginPct.coerceIn(0, 35),
+        speed = speed.coerceIn(1, 100),
+        guidePct = guidePct.coerceIn(15, 60),
+        countdown = if (countdown in setOf(0, 3, 5)) countdown else 3,
+        brightness = brightness.coerceIn(10, 100),
+    )
+}
+
+class Prefs(context: Context) {
+    private val sp = context.getSharedPreferences("t3_prefs", Context.MODE_PRIVATE)
+    private val bp = context.getSharedPreferences("t3_bindings", Context.MODE_PRIVATE)
+
+    fun loadSettings(): PrompterSettings {
+        val d = PrompterSettings()
+        return PrompterSettings(
+            fontSp = sp.getInt("fontSp", d.fontSp),
+            marginPct = sp.getInt("marginPct", d.marginPct),
+            speed = sp.getInt("speed", d.speed),
+            mirrorH = sp.getBoolean("mirrorH", d.mirrorH),
+            mirrorV = sp.getBoolean("mirrorV", d.mirrorV),
+            guideOn = sp.getBoolean("guideOn", d.guideOn),
+            guidePct = sp.getInt("guidePct", d.guidePct),
+            countdown = sp.getInt("countdown", d.countdown),
+            brightnessSystem = sp.getBoolean("brightnessSystem", d.brightnessSystem),
+            brightness = sp.getInt("brightness", d.brightness),
+            orientation = runCatching { OrientationMode.valueOf(sp.getString("orientation", d.orientation.name)!!) }.getOrDefault(d.orientation),
+            lockOnPlay = sp.getBoolean("lockOnPlay", d.lockOnPlay),
+        ).sanitized()
+    }
+
+    fun saveSettings(s: PrompterSettings) {
+        sp.edit()
+            .putInt("fontSp", s.fontSp).putInt("marginPct", s.marginPct).putInt("speed", s.speed)
+            .putBoolean("mirrorH", s.mirrorH).putBoolean("mirrorV", s.mirrorV)
+            .putBoolean("guideOn", s.guideOn).putInt("guidePct", s.guidePct).putInt("countdown", s.countdown)
+            .putBoolean("brightnessSystem", s.brightnessSystem).putInt("brightness", s.brightness)
+            .putString("orientation", s.orientation.name).putBoolean("lockOnPlay", s.lockOnPlay)
+            .apply()
+    }
+
+    fun loadBindings(): BindingMap = BindingMap.fromStrings { k -> if (bp.contains(k)) bp.getString(k, "") else null }
+
+    fun saveBindings(m: BindingMap) {
+        val e = bp.edit()
+        m.toStrings().forEach { (k, v) -> e.putString(k, v) }
+        e.apply()
+    }
+
+    fun resetBindings(): BindingMap {
+        val d = BindingMap.defaults()
+        bp.edit().clear().apply()
+        saveBindings(d)
+        return d
+    }
+}
