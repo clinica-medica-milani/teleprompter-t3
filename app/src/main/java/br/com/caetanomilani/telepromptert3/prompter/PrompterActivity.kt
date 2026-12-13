@@ -94,6 +94,8 @@ import br.com.caetanomilani.telepromptert3.ui.Dim
 import br.com.caetanomilani.telepromptert3.ui.Gray
 import br.com.caetanomilani.telepromptert3.ui.Green
 import br.com.caetanomilani.telepromptert3.ui.Red
+import br.com.caetanomilani.telepromptert3.ui.GuideOverlay
+import br.com.caetanomilani.telepromptert3.ui.HelpButton
 import br.com.caetanomilani.telepromptert3.ui.T3Theme
 
 class PrompterActivity : ComponentActivity(), PrompterView.Listener {
@@ -123,6 +125,8 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
     private var title by mutableStateOf("")
     /** Altura (ou largura, deitado) da prévia ao vivo na tela de Configurações: 30–70%, padrão 60%. */
     private var splitPct by mutableStateOf(SplitMath.DEFAULT_PCT)
+    /** Guia (?) aberto por cima das Configurações: o texto fica pausado e o controle é ignorado. */
+    private var guideOpen by mutableStateOf(false)
 
     // Botão B: toque curto = início do take · segurar / toque duplo = início do roteiro
     private val restartGesture = RestartGesture()
@@ -313,6 +317,14 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         prompter.setHudTopDp(HUD_TOP_SETTINGS_DP)
     }
 
+    private fun openGuide() {
+        stopRepeat(); cancelRestartPress()
+        prompter.pause()
+        guideOpen = true
+    }
+
+    private fun closeGuide() { guideOpen = false; hideSystemBars() }
+
     /** Sair / Voltar: volta para Gravar (se veio de lá) ou fecha para a tela inicial. */
     private fun handleExit(e: ScreenNav.Exit) {
         when (e) {
@@ -466,9 +478,11 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         val d = event.device
         // Gesto/botão Voltar do próprio celular: nas Configurações volta para a tela de origem; em Gravar é ignorado.
         if (code == KeyEvent.KEYCODE_BACK && (d == null || d.isVirtual)) {
-            if (event.action == KeyEvent.ACTION_UP) handleExit(ScreenNav.back(nav))
+            // Com o Guia aberto, Voltar só fecha o Guia (continua na mesma tela).
+            if (event.action == KeyEvent.ACTION_UP) { if (guideOpen) closeGuide() else handleExit(ScreenNav.back(nav)) }
             return true
         }
+        if (guideOpen) return true // Guia aberto: botões do controle não mexem no texto escondido atrás
         val src = "K" + code + ":" + event.scanCode
         when (event.action) {
             KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) {
@@ -481,7 +495,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
         if (ev.isFromSource(InputDevice.SOURCE_JOYSTICK) || ev.isFromSource(InputDevice.SOURCE_GAMEPAD)) {
-            if (ev.actionMasked == MotionEvent.ACTION_MOVE) {
+            if (ev.actionMasked == MotionEvent.ACTION_MOVE && !guideOpen) {
                 for (axis in Axes.SUPPORTED) {
                     val ch = axisTracker.update(axis, ev.getAxisValue(axis)) ?: continue
                     val src = "A" + axis
@@ -515,6 +529,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
             } else {
                 SettingsScreen(landscape)
             }
+            if (guideOpen) GuideOverlay(bindings) { closeGuide() }
         }
     }
 
@@ -558,6 +573,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
             SmallAction("⏮ Início do roteiro", Color.White) { perform(PrompterAction.RESTART) }
             Text(title, color = Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(start = 6.dp))
+            HelpButton(Modifier.padding(horizontal = 6.dp), size = 30.dp) { openGuide() }
         }
     }
 
@@ -650,12 +666,6 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
             modifier.background(Color(0xF0101010), RoundedCornerShape(16.dp))
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            run {
-                Text(
-                    "Na prévia: 2 dedos na vertical = letra · 2 dedos na horizontal = margem · arraste a linha guia · deslize firme: → Espelho H normal, ← H ligado, ↓ V normal, ↑ V ligado · segure o dedo ~0,4 s e arraste = mover o texto. Tudo é salvo sozinho.",
-                    color = Dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp)
-                )
-            }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 SliderRow("Tamanho da letra", "" + s.fontSp + " sp", s.fontSp, 24, 96) { v -> update { it.copy(fontSp = v) } }
                 SliderRow("Margens laterais (largura útil)", "" + s.marginPct + "% de cada lado", s.marginPct, 0, 35) { v -> update { it.copy(marginPct = v) } }
@@ -684,10 +694,6 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
                     }
                     BigButton(ScreenNav.bottomExitLabel(nav), Red, Modifier.weight(1f), 14) { handleExit(ScreenNav.exit(nav)) }
                 }
-                Text(
-                    "Controle: OK = Play/Pausa (3-2-1 só no início do roteiro) · ↑/↓ = velocidade (vira o novo padrão) · →/← = avançar/voltar · B curto = início do take · B segurado ou duplo = início do roteiro · Select = abrir Configurações na gravação (e voltar) · Gravar: toque = Play/Pausa, ⚙ = Configurações · Na tela do texto: arraste a linha guia; pinça vertical (2 dedos) = letra; pinça horizontal = margem; fora da guia, deslize firme direto: → Espelho H normal, ← H ligado, ↓ Espelho V normal, ↑ V ligado; segure o dedo parado ~0,4 s (vibra, \"Mover texto\") e arraste para levar o texto ao ponto de leitura.",
-                    color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)
-                )
             }
         }
     }

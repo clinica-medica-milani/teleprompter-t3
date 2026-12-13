@@ -61,7 +61,11 @@ import br.com.caetanomilani.telepromptert3.ui.Dim
 import br.com.caetanomilani.telepromptert3.ui.Gray
 import br.com.caetanomilani.telepromptert3.ui.Green
 import br.com.caetanomilani.telepromptert3.ui.Red
+import br.com.caetanomilani.telepromptert3.ui.GuideOverlay
+import br.com.caetanomilani.telepromptert3.ui.HelpButton
 import br.com.caetanomilani.telepromptert3.ui.T3Theme
+import br.com.caetanomilani.telepromptert3.data.Prefs
+import androidx.compose.foundation.layout.Box
 import br.com.caetanomilani.telepromptert3.ui.appVersion
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -76,6 +80,8 @@ class MainActivity : ComponentActivity() {
     private val scripts = mutableStateListOf<Script>()
     private var editing by mutableStateOf<Editing?>(null)
     private var deleting by mutableStateOf<Script?>(null)
+    /** Guia (?) aberto por cima da tela inicial. */
+    private var guideOpen by mutableStateOf(false)
     // Roteiros do painel (cache offline, somente leitura) — separados dos textos avulsos.
     private val painelItems = mutableStateListOf<CachedScript>()
     private var removingPainel by mutableStateOf<CachedScript?>(null)
@@ -89,7 +95,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         store = ScriptStore(this)
         scripts.addAll(store.ensureSample(this))
-        setContent { T3Theme { if (editing != null) Editor() else Library() } }
+        setContent {
+            T3Theme {
+                Box(Modifier.fillMaxSize()) {
+                    if (editing != null) Editor() else Library()
+                    if (guideOpen) {
+                        BackHandler { guideOpen = false } // Voltar do Android só fecha o Guia
+                        val b = remember { Prefs(this@MainActivity).loadBindings() }
+                        GuideOverlay(b) { guideOpen = false }
+                    }
+                }
+            }
+        }
     }
 
     override fun onResume() { super.onResume(); reload() }
@@ -177,7 +194,10 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Library() {
         Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing).padding(14.dp)) {
-            Text("Teleprompter T3", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Teleprompter T3", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                HelpButton(size = 36.dp) { guideOpen = true }
+            }
             Text("Versão " + appVersion(this@MainActivity) + " · textos e roteiros salvos neste celular (funcionam offline)", color = Dim, fontSize = 13.sp)
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BigButton("Calibrar controle", Blue, Modifier.weight(1f), 15) {

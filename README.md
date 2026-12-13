@@ -4,6 +4,13 @@ App Android de Teleprompter dedicado para o **Desview T3** (celular com tela AMO
 
 Feito sob medida para o Dr. Caetano Milani, substituindo o app oficial (com anúncios, tela que apaga e ajustes travados).
 
+## Novidades da v0.3.5 (Guia "?" e Configurações mais limpas)
+
+- **Botão Guia "?"** semi-esférico azul e branco (gradiente radial, brilho especular no topo, borda clara e sombra suave; ripple ao tocar), na **tela inicial** (cabeçalho, ao lado do título) e na **barra superior das Configurações**. `focusProperties { canFocus = false }`: o controle Desview T3 nunca o foca nem clica.
+- **Guia completo** (mesmo conteúdo nos dois lugares) em `core/AppGuide.kt`, desenhado por `ui/Guide.kt` como camada rolável por cima da tela (mesma janela, sem `Dialog`): gestos na tela, Configurações e gravação, controle Bluetooth (rótulos gerados do mapeamento atual/calibrado, com o padrão OK/joystick/B/Select) e roteiros do Painel × locais. Os números vêm das constantes reais (`GuideMath`, `PinchMath`, `SplitMath`, `SpeedControl`, `OneFingerDrag.HOLD_MS`). "Fechar" ou Voltar do Android fecham só o guia; nas Configurações o texto pausa e o controle é ignorado enquanto ele está aberto, e toques não passam para o texto.
+- **Configurações mais limpas:** removidas a faixa fixa de dicas de gestos ("Na prévia: …") e o parágrafo de comandos do controle no fim da lista; o conteúdo foi para o Guia.
+- Gestos e navegação da v0.3.4 inalterados. Testes do guia em `AppGuideTest`.
+
 ## Novidades da v0.3.4 ("carregar o dedo" para mover o texto)
 
 - **Segurar ~350 ms + arrastar = mover o texto (letreiro)**, em Gravar e na prévia de Configurações: 1 dedo fora da faixa da linha guia, parado (dentro do touchSlop) por `OneFingerDrag.HOLD_MS` = 350 ms → vibração leve (`HapticFeedbackConstants.LONG_PRESS`), selo "Mover texto", tracker de espelho cancelado e Play pausado. A partir daí o texto segue fisicamente o dedo na vertical (rawY; com espelho V, `scaleY = -1`, o sentido local inverte), limitado a `0..maxOffset()`, até `ACTION_UP`. Segurar e soltar sem arrastar não dispara toque (Play/Pausa) nem espelho.
