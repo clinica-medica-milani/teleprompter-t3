@@ -4,6 +4,14 @@ App Android de Teleprompter dedicado para o **Desview T3** (celular com tela AMO
 
 Feito sob medida para o Dr. Caetano Milani, substituindo o app oficial (com anúncios, tela que apaga e ajustes travados).
 
+## Novidades da v0.3.3 (toque = Play/Pausa, engrenagem e retorno ao sair das Configurações)
+
+- **Gravar: toque simples = Play/Pausa** (`onTap` → `togglePlay()`), com a mesma regra do OK do controle (3-2-1 só na saída do topo do roteiro; retomar no meio é imediato). Arraste da guia, pinça e deslize de espelho consomem o gesto e não viram toque.
+- **Engrenagem ⚙** no canto superior esquerdo de Gravar (mesmo estilo do "Sair" à direita, `focusProperties { canFocus = false }`). Ela ou o **Select** do controle pausam e abrem a **tela completa de Configurações** (prévia 60% / ajustes 40%, divisória arrastável) **na mesma Activity**: a mesma `PrompterView` (roteiro e `offsetPx`) passa de Gravar para a prévia. O painel semitransparente por cima de Gravar (v0.2.2) foi substituído por essa tela.
+- **Sair / Voltar das Configurações volta para a origem** (lógica pura em `core/ScreenNav.kt`, testada em `ScreenNavTest`): vindo de Gravar → volta para Gravar, mesmo roteiro e ponto, pausado, com os ajustes novos (Select de novo também volta); vindo da tela inicial → fecha para a lista. O botão de baixo mostra "Voltar à gravação" ou "Voltar à lista". Voltar do Android em Gravar continua ignorado.
+- **Posição exata nas trocas de tela:** a re-medição do texto usa uma âncora (caractere do início da linha + fração da linha) recalculada só quando o texto se moveu, então idas e voltas não acumulam erro.
+- **Selo de ~1 s centralizado** no topo, abaixo da linha dos botões ⚙/Sair (76 dp em Gravar; 12 dp na prévia) — nunca encosta nos botões, com ou sem espelho.
+
 ## Novidades da v0.3.2 (correção do arraste da linha guia + faixa 5%–95%)
 
 - **Bug corrigido:** desde a v0.3.0 o arraste da linha guia andava 1 quadro e congelava (em `ACTION_MOVE` a condição exigia `!gestureConsumed`, que o próprio início do arraste ligava). Agora a máquina de estado pura `core/GuideDrag.kt` (IDLE → GRABBED → DRAGGING) decide o início do arraste (touchSlop), atualiza a posição em **todo** `ACTION_MOVE` até `ACTION_UP/CANCEL` e devolve a posição final para salvar (`commit` síncrono + slider sincronizado).

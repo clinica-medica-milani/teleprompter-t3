@@ -104,6 +104,14 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
     private var guidePct = 35
     private var speedLevel = 30
     private var offsetPx = 0f
+    /**
+     * Âncora da posição para re-medições (troca Gravar ↔ prévia, letra, margem): caractere do início da linha
+     * + fração dentro da linha. Só é recalculada se o texto se moveu desde a última re-medição, então idas e
+     * voltas não acumulam erro e, com a mesma largura/letra, a posição (offsetPx) volta exatamente igual.
+     */
+    private var anchorChar = 0
+    private var anchorFrac = 0f
+    private var anchorOffset = Float.NaN
 
     var isPlaying = false; private set
     private var counting = false
@@ -112,8 +120,8 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
     private var frameScheduled = false
     private var hudText: String? = null
     private var hudUntilMs = 0L
-    /** Selo no canto direito da View (true quando o espelho H está ligado → aparece à esquerda da tela, longe do "Sair"). */
-    private var hudOnRight = false
+    /** Topo do selo (dp). Ele é CENTRALIZADO na horizontal: com ou sem espelho H nunca encosta nos botões dos cantos. */
+    private var hudTopDp = 76f
 
     /** Início (caractere) de cada linha TAKE/CORTE/CENA/BLOCO e o topo Y real dela no StaticLayout. */
     private var markerStarts: List<Int> = emptyList()
@@ -167,7 +175,7 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
     }
     val speed: Int get() = speedLevel
     val guidePercent: Int get() = guidePct
-    fun setHudOnRight(right: Boolean) { if (right != hudOnRight) { hudOnRight = right; invalidate() } }
+    fun setHudTopDp(dp: Float) { if (dp != hudTopDp) { hudTopDp = dp; invalidate() } }
 
     private fun lineHeightPx(): Float = textPaint.fontSpacing * 1.18f
 
@@ -194,8 +202,14 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
     /** Recria a medição do texto — só quando muda texto, letra, margem ou tamanho da tela. */
     private fun rebuild(keepPosition: Boolean) {
         val old = layout
-        val charPos = if (keepPosition && old != null && old.lineCount > 0)
-            old.getLineStart(old.getLineForVertical(offsetPx.toInt())) else 0
+        if (!keepPosition) { anchorChar = 0; anchorFrac = 0f }
+        else if (old != null && old.lineCount > 0 && offsetPx != anchorOffset) {
+            val line = old.getLineForVertical(offsetPx.toInt())
+            val top = old.getLineTop(line).toFloat()
+            val h = (old.getLineBottom(line) - old.getLineTop(line)).toFloat()
+            anchorChar = old.getLineStart(line)
+            anchorFrac = if (h > 0f) (offsetPx - top) / h else 0f
+        }
         val w = (width - 2 * marginPx()).toInt()
         if (w <= 0) { layout = null; takeTops = emptyList(); invalidate(); return }
         textPaint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, fontSp.toFloat(), dm)
@@ -206,9 +220,12 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
             .build()
         layout = l
         takeTops = markerStarts.filter { it <= spanned.length }.map { l.getLineTop(l.getLineForOffset(it)).toFloat() }
-        offsetPx = if (keepPosition && l.lineCount > 0) l.getLineTop(l.getLineForOffset(charPos.coerceAtMost(spanned.length))).toFloat()
-        else 0f
+        offsetPx = if (keepPosition && l.lineCount > 0) {
+            val line = l.getLineForOffset(anchorChar.coerceAtMost(spanned.length))
+            l.getLineTop(line) + anchorFrac * (l.getLineBottom(line) - l.getLineTop(line))
+        } else 0f
         offsetPx = offsetPx.coerceIn(0f, maxOffset())
+        anchorOffset = offsetPx
         invalidate()
     }
 
@@ -350,14 +367,14 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
             canvas.drawText(remaining.toString(), cx, cy - (countPaint.descent() + countPaint.ascent()) / 2f, countPaint)
         }
         hudText?.let { t ->
-            // Selo compacto no canto superior; desenhado DENTRO da View, então é espelhado junto com o texto.
+            // Selo compacto centralizado no topo, abaixo da linha dos botões ⚙/Sair; desenhado DENTRO da View (espelhado com o texto).
             val tw = hudPaint.measureText(t)
             val padX = 12f * density
             val padY = 8f * density
-            val edge = 16f * density
+            val top = hudTopDp * density
             val w = tw + 2 * padX
-            val left = if (hudOnRight) width - edge - w else edge
-            hudRect.set(left, edge, left + w, edge + hudPaint.textSize + 2 * padY)
+            val left = (width - w) / 2f
+            hudRect.set(left, top, left + w, top + hudPaint.textSize + 2 * padY)
             canvas.drawRoundRect(hudRect, 10f * density, 10f * density, hudBg)
             canvas.drawText(t, hudRect.centerX(), hudRect.centerY() - (hudPaint.descent() + hudPaint.ascent()) / 2f, hudPaint)
         }

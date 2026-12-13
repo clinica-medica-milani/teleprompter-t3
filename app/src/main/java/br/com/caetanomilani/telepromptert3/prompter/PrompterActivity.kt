@@ -14,6 +14,8 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PointerIcon
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -34,7 +36,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,6 +74,7 @@ import br.com.caetanomilani.telepromptert3.controller.PrompterAction
 import br.com.caetanomilani.telepromptert3.core.GuideMath
 import br.com.caetanomilani.telepromptert3.core.MirrorGesture
 import br.com.caetanomilani.telepromptert3.core.PinchMath
+import br.com.caetanomilani.telepromptert3.core.ScreenNav
 import br.com.caetanomilani.telepromptert3.core.SplitMath
 import br.com.caetanomilani.telepromptert3.core.PlaybackLogic
 import br.com.caetanomilani.telepromptert3.core.RestartGesture
@@ -105,18 +107,20 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         const val JUMP_DP = 120f
         const val REPEAT_FIRST_MS = 350L
         const val REPEAT_MS = 180L
+        /** Selo de ~1 s: centralizado no topo, ABAIXO da linha dos botões ⚙ / Sair em Gravar. */
+        const val HUD_TOP_RECORD_DP = 76f
+        const val HUD_TOP_SETTINGS_DP = 12f
     }
 
     private lateinit var prefs: Prefs
     private lateinit var prompter: PrompterView
     private var bindings = BindingMap.defaults()
     private var settings by mutableStateOf(PrompterSettings())
-    /** true = modo Gravar (sem painel; só texto, linha guia e botão "Sair"). */
-    private var recordMode = true
+    /** Gravar ↔ Configurações na MESMA Activity (roteiro e posição preservados) e de onde veio. */
+    private var nav by mutableStateOf(ScreenNav.initial(openSettings = false))
+    private val recordMode: Boolean get() = nav.screen == ScreenNav.Screen.RECORD
     private var active by mutableStateOf(false)
     private var title by mutableStateOf("")
-    /** Painel de Configurações aberto POR CIMA da tela de gravação (texto continua visível ao fundo). */
-    private var overlayOpen by mutableStateOf(false)
     /** Altura (ou largura, deitado) da prévia ao vivo na tela de Configurações: 30–70%, padrão 60%. */
     private var splitPct by mutableStateOf(SplitMath.DEFAULT_PCT)
 
@@ -144,7 +148,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         prefs = Prefs(this)
         settings = prefs.loadSettings()
         bindings = prefs.loadBindings()
-        recordMode = intent.getStringExtra(EXTRA_MODE) != MODE_SETTINGS
+        nav = ScreenNav.initial(openSettings = intent.getStringExtra(EXTRA_MODE) == MODE_SETTINGS)
 
         keepScreenOn()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -163,6 +167,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
             keepScreenOn = true
             setScript(scriptBody)
         }
+        prompter.setHudTopDp(if (recordMode) HUD_TOP_RECORD_DP else HUD_TOP_SETTINGS_DP)
         applySettings(settings)
         setContent { T3Theme { Screen() } }
         hideSystemBars()
@@ -259,7 +264,6 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         prompter.setZones(s.zoneActive, s.zoneUpcoming, s.zoneRead)
         prompter.scaleX = if (s.mirrorH) -1f else 1f
         prompter.scaleY = if (s.mirrorV) -1f else 1f
-        prompter.setHudOnRight(s.mirrorH)
         applyBrightness(s)
         applyOrientation()
     }
@@ -300,20 +304,29 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         prompter.showHud((if (prompter.isActive) "▶ Rodando" else "⏸ Pausado") + " · Vel. " + settings.speed)
     }
 
-    private fun openPanel() {
-        if (overlayOpen) return
+    /** Engrenagem ⚙ / Select em Gravar: pausa e abre a tela completa de Configurações (mesmo roteiro e ponto). */
+    private fun openSettingsFromRecord() {
+        if (!recordMode) return
         stopRepeat(); cancelRestartPress()
-        prompter.pause() // a posição (scroll) fica exatamente onde estava
-        overlayOpen = true
+        prompter.pause() // a posição (offsetPx) fica exatamente onde estava
+        nav = ScreenNav.openSettings(nav)
+        prompter.setHudTopDp(HUD_TOP_SETTINGS_DP)
     }
 
-    private fun closePanel() {
-        if (!overlayOpen) return
-        overlayOpen = false
-        hideSystemBars()
+    /** Sair / Voltar: volta para Gravar (se veio de lá) ou fecha para a tela inicial. */
+    private fun handleExit(e: ScreenNav.Exit) {
+        when (e) {
+            is ScreenNav.Exit.GoTo -> {
+                stopRepeat(); cancelRestartPress()
+                prompter.pause() // volta pausado, pronto para Play, no mesmo ponto
+                nav = e.state
+                prompter.setHudTopDp(if (recordMode) HUD_TOP_RECORD_DP else HUD_TOP_SETTINGS_DP)
+                hideSystemBars()
+            }
+            ScreenNav.Exit.Finish -> exitScreen()
+            ScreenNav.Exit.Stay -> Unit
+        }
     }
-
-    private fun togglePanel() { if (overlayOpen) closePanel() else openPanel() }
 
     private fun restartWhole() { prompter.restart(); prompter.showHud("Início do roteiro") }
 
@@ -335,7 +348,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
 
     private fun perform(action: PrompterAction) {
         when (action) {
-            PrompterAction.PLAY_PAUSE -> { if (overlayOpen) closePanel(); togglePlay() }
+            PrompterAction.PLAY_PAUSE -> togglePlay()
             PrompterAction.SPEED_UP, PrompterAction.SPEED_DOWN -> {
                 // Vira a nova velocidade padrão na hora (persistida já, antes de qualquer outra coisa).
                 val next = SpeedControl.adjust(settings.speed, action == PrompterAction.SPEED_UP) { prefs.saveSpeedNow(it) }
@@ -346,7 +359,11 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
             PrompterAction.BACKWARD -> { prompter.jumpDp(-JUMP_DP); prompter.showHud("◂ Voltar") }
             // Pelo botão da tela (sem gesto): volta ao início do roteiro inteiro.
             PrompterAction.RESTART -> restartWhole()
-            PrompterAction.TOGGLE_PANEL -> if (recordMode) togglePanel() else statusHud()
+            PrompterAction.TOGGLE_PANEL -> when (ScreenNav.select(nav)) {
+                ScreenNav.SelectAction.OPEN_SETTINGS -> openSettingsFromRecord()
+                ScreenNav.SelectAction.BACK_TO_RECORD -> handleExit(ScreenNav.exit(nav))
+                ScreenNav.SelectAction.STATUS_HUD -> statusHud()
+            }
         }
     }
 
@@ -389,7 +406,9 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
     override fun onReachedEnd() { prompter.showHud("Fim do texto", 2000) }
 
     /** Toque simples: no modo Gravar abre/fecha as Configurações por cima; na tela de Configurações testa a prévia. */
-    override fun onTap() { if (recordMode) togglePanel() else togglePlay() }
+    override fun onTap() {
+        when (ScreenNav.tap(nav)) { ScreenNav.TapAction.PLAY_PAUSE -> togglePlay() } // mesma regra do OK
+    }
 
     override fun onGuideDragging(pct: Int) { prompter.showHud("Linha guia " + pct + "%") }
 
@@ -439,11 +458,9 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         val code = event.keyCode
         if (code == KeyEvent.KEYCODE_POWER) return super.dispatchKeyEvent(event)
         val d = event.device
-        // Gesto/botão Voltar do próprio celular: fecha o painel por cima; na tela de Configurações volta à lista.
+        // Gesto/botão Voltar do próprio celular: nas Configurações volta para a tela de origem; em Gravar é ignorado.
         if (code == KeyEvent.KEYCODE_BACK && (d == null || d.isVirtual)) {
-            if (event.action == KeyEvent.ACTION_UP) {
-                if (overlayOpen) closePanel() else if (!recordMode) exitScreen()
-            }
+            if (event.action == KeyEvent.ACTION_UP) handleExit(ScreenNav.back(nav))
             return true
         }
         val src = "K" + code + ":" + event.scanCode
@@ -485,15 +502,10 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             if (recordMode) {
-                AndroidView(factory = { prompter }, modifier = Modifier.fillMaxSize())
-                if (!overlayOpen) ExitButton(Modifier.align(Alignment.TopEnd))
-                if (overlayOpen) {
-                    // Área fora do painel: tocar fecha e volta exatamente para onde estava.
-                    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { closePanel() }) })
-                    val pm = if (landscape) Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.55f).fillMaxHeight()
-                    else Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.58f)
-                    Panel(pm.pointerInput(Unit) { detectTapGestures { } }, overlay = true)
-                }
+                PrompterHost(Modifier.fillMaxSize())
+                // Tela limpa: só a engrenagem (esquerda) e o Sair (direita); o selo fica centralizado abaixo deles.
+                CornerButton("⚙", Modifier.align(Alignment.TopStart)) { openSettingsFromRecord() }
+                CornerButton("Sair", Modifier.align(Alignment.TopEnd)) { handleExit(ScreenNav.exit(nav)) }
             } else {
                 SettingsScreen(landscape)
             }
@@ -515,13 +527,13 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
                     Row(Modifier.fillMaxSize()) {
                         Preview(Modifier.weight(previewW).fillMaxHeight())
                         SplitHandle(vertical = true, totalPx = totalPx)
-                        Panel(Modifier.weight(1f - previewW).fillMaxHeight(), overlay = false)
+                        Panel(Modifier.weight(1f - previewW).fillMaxHeight())
                     }
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         Preview(Modifier.fillMaxWidth().weight(previewW))
                         SplitHandle(vertical = false, totalPx = totalPx)
-                        Panel(Modifier.fillMaxWidth().weight(1f - previewW), overlay = false)
+                        Panel(Modifier.fillMaxWidth().weight(1f - previewW))
                     }
                 }
             }
@@ -535,7 +547,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
             Modifier.fillMaxWidth().height(38.dp).background(Color(0xFF101010)).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SmallAction("✕ Sair", Color(0xFFFF8A80)) { exitScreen() }
+            SmallAction(if (nav.origin == ScreenNav.Origin.RECORD) "‹ Sair" else "✕ Sair", Color(0xFFFF8A80)) { handleExit(ScreenNav.exit(nav)) }
             SmallAction(if (active) "⏸ Pausar" else "▶ Testar prévia", Color(0xFFA5D6A7)) { togglePlay() }
             SmallAction("⏮ Início do roteiro", Color.White) { perform(PrompterAction.RESTART) }
             Text(title, color = Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -563,7 +575,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
                 .padding(2.5.dp)
                 .clip(RoundedCornerShape(10.dp))
         ) {
-            AndroidView(factory = { prompter }, modifier = Modifier.fillMaxSize())
+            PrompterHost(Modifier.fillMaxSize())
             Text(
                 "Prévia ao vivo", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
@@ -593,42 +605,46 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         }
     }
 
-    /** Único controle visível no modo Gravar: discreto, no canto superior, fácil de tocar. */
+    /**
+     * A View do texto é UMA só (mesmo roteiro e posição) e passa de Gravar para a prévia e de volta.
+     * Cada AndroidView recebe um FrameLayout novo; a View é tirada do contêiner anterior antes de entrar,
+     * então nunca há "child already has a parent", seja qual for a ordem de descarte do Compose.
+     */
     @Composable
-    private fun ExitButton(modifier: Modifier) {
+    private fun PrompterHost(modifier: Modifier) {
+        AndroidView(
+            factory = { ctx ->
+                (prompter.parent as? ViewGroup)?.removeView(prompter)
+                FrameLayout(ctx).apply {
+                    setBackgroundColor(AColor.BLACK)
+                    addView(prompter, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                }
+            },
+            modifier = modifier,
+        )
+    }
+
+    /** Botões discretos de Gravar (⚙ e Sair): mesmo estilo, nos cantos superiores. */
+    @Composable
+    private fun CornerButton(label: String, modifier: Modifier, onClick: () -> Unit) {
         Box(
             modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)
                 .background(Color(0x33FFFFFF), RoundedCornerShape(20.dp))
-                // Nunca focável por controle/teclado: BUTTON_A / DPAD_CENTER jamais "clicam" em Sair.
+                // Nunca focável por controle/teclado: BUTTON_A / DPAD_CENTER jamais "clicam" aqui.
                 .focusProperties { canFocus = false }
-                .clickable { exitScreen() }
+                .clickable { onClick() }
                 .padding(horizontal = 18.dp, vertical = 10.dp)
-        ) { Text("Sair", color = Color(0x99FFFFFF), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+        ) { Text(label, color = Color(0x99FFFFFF), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
     }
 
     @Composable
-    private fun Panel(modifier: Modifier, overlay: Boolean) {
+    private fun Panel(modifier: Modifier) {
         val s = settings
         Column(
-            modifier.background(if (overlay) Color(0xCC101010) else Color(0xF0101010), RoundedCornerShape(16.dp))
-                .then(if (overlay) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
-                .padding(horizontal = 12.dp, vertical = if (overlay) 12.dp else 6.dp)
+            modifier.background(Color(0xF0101010), RoundedCornerShape(16.dp))
+                .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            if (overlay) {
-                // Cabeçalho fixo (fora da rolagem) com botão sempre visível.
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Configurações · " + title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
-                    BigButton("Fechar ✕", Gray, Modifier, 15) { closePanel() }
-                }
-                Text(
-                    "O texto continua no mesmo ponto. Toque fora do painel ou aperte Select para voltar. Tudo é salvo automaticamente.",
-                    color = Dim, fontSize = 12.sp
-                )
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BigButton(if (active) "Pausar prévia" else "▶ Testar prévia", if (active) Gray else Green, Modifier.weight(1.3f), 16) { togglePlay() }
-                    BigButton("Início do roteiro", Gray, Modifier.weight(1f), 14) { perform(PrompterAction.RESTART) }
-                }
-            } else {
+            run {
                 Text(
                     "Na prévia: 2 dedos na vertical = letra · 2 dedos na horizontal = margem · arraste a linha guia · deslize firme: → Espelho H normal, ← H ligado, ↓ V normal, ↑ V ligado. Tudo é salvo sozinho.",
                     color = Dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp)
@@ -660,10 +676,10 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
                     BigButton("Calibrar controle", Blue, Modifier.weight(1f), 14) {
                         prompter.pause(); startActivity(Intent(this@PrompterActivity, CalibrationActivity::class.java))
                     }
-                    BigButton(if (overlay) "Sair da gravação" else "Voltar à lista", Red, Modifier.weight(1f), 14) { exitScreen() }
+                    BigButton(ScreenNav.bottomExitLabel(nav), Red, Modifier.weight(1f), 14) { handleExit(ScreenNav.exit(nav)) }
                 }
                 Text(
-                    "Controle: OK = Play/Pausa (3-2-1 só no início do roteiro) · ↑/↓ = velocidade (vira o novo padrão) · →/← = avançar/voltar · B curto = início do take · B segurado ou duplo = início do roteiro · Select = abrir/fechar Configurações na gravação · Na tela do texto: arraste a linha guia; pinça vertical (2 dedos) = letra; pinça horizontal = margem; deslize firme fora da guia: → Espelho H normal, ← H ligado, ↓ V normal, ↑ V ligado.",
+                    "Controle: OK = Play/Pausa (3-2-1 só no início do roteiro) · ↑/↓ = velocidade (vira o novo padrão) · →/← = avançar/voltar · B curto = início do take · B segurado ou duplo = início do roteiro · Select = abrir Configurações na gravação (e voltar) · Gravar: toque = Play/Pausa, ⚙ = Configurações · Na tela do texto: arraste a linha guia; pinça vertical (2 dedos) = letra; pinça horizontal = margem; deslize firme fora da guia: → Espelho H normal, ← H ligado, ↓ V normal, ↑ V ligado.",
                     color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)
                 )
             }
