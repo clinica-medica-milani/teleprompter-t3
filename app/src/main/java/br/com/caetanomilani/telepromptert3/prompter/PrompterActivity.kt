@@ -20,7 +20,16 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -62,6 +71,8 @@ import br.com.caetanomilani.telepromptert3.controller.Axes
 import br.com.caetanomilani.telepromptert3.controller.BindingMap
 import br.com.caetanomilani.telepromptert3.controller.PrompterAction
 import br.com.caetanomilani.telepromptert3.core.GuideMath
+import br.com.caetanomilani.telepromptert3.core.PinchMath
+import br.com.caetanomilani.telepromptert3.core.SplitMath
 import br.com.caetanomilani.telepromptert3.core.PlaybackLogic
 import br.com.caetanomilani.telepromptert3.core.RestartGesture
 import br.com.caetanomilani.telepromptert3.core.SpeedControl
@@ -70,6 +81,8 @@ import br.com.caetanomilani.telepromptert3.data.OrientationMode
 import br.com.caetanomilani.telepromptert3.data.Prefs
 import br.com.caetanomilani.telepromptert3.data.PrompterSettings
 import br.com.caetanomilani.telepromptert3.data.ScriptStore
+import br.com.caetanomilani.telepromptert3.painel.Painel
+import br.com.caetanomilani.telepromptert3.painel.PainelCacheStore
 import br.com.caetanomilani.telepromptert3.ui.Amber
 import br.com.caetanomilani.telepromptert3.ui.BigButton
 import br.com.caetanomilani.telepromptert3.ui.Blue
@@ -103,6 +116,8 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
     private var title by mutableStateOf("")
     /** Painel de Configurações aberto POR CIMA da tela de gravação (texto continua visível ao fundo). */
     private var overlayOpen by mutableStateOf(false)
+    /** Altura (ou largura, deitado) da prévia ao vivo na tela de Configurações: 30–70%, padrão 60%. */
+    private var splitPct by mutableStateOf(SplitMath.DEFAULT_PCT)
 
     // Botão B: toque curto = início do take · segurar / toque duplo = início do roteiro
     private val restartGesture = RestartGesture()
@@ -139,17 +154,33 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         window.setBackgroundDrawable(ColorDrawable(AColor.BLACK))
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
-        val script = intent.getStringExtra(EXTRA_SCRIPT_ID)?.let { ScriptStore(this).get(it) }
-        title = script?.title ?: "Texto"
+        val (scriptTitle, scriptBody) = loadScript(intent.getStringExtra(EXTRA_SCRIPT_ID))
+        title = scriptTitle
+        splitPct = prefs.loadPreviewSplit()
         prompter = PrompterView(this).apply {
             listener = this@PrompterActivity
             keepScreenOn = true
-            setScript(script?.body ?: "Texto não encontrado. Volte à biblioteca e escolha um texto.")
+            setScript(scriptBody)
         }
         applySettings(settings)
         setContent { T3Theme { Screen() } }
         hideSystemBars()
         hideMousePointer()
+    }
+
+    /** Texto avulso (scripts.json) ou roteiro do painel guardado no cache offline ("painel:<fileId>"). */
+    private fun loadScript(id: String?): Pair<String, String> {
+        val missing = "Texto não encontrado. Volte à biblioteca e escolha um texto."
+        if (id == null) return "Texto" to missing
+        if (id.startsWith(PainelCacheStore.ID_PREFIX)) {
+            val fileId = id.removePrefix(PainelCacheStore.ID_PREFIX)
+            val store = Painel.cacheStore(this)
+            val meta = store.get(fileId)
+            val body = store.readText(fileId)
+            return (meta?.title ?: "Roteiro do painel") to (body ?: missing)
+        }
+        val sc = ScriptStore(this).get(id)
+        return (sc?.title ?: "Texto") to (sc?.body ?: missing)
     }
 
     override fun onResume() {
@@ -367,6 +398,27 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         prompter.showHud("Linha guia " + p + "%")
     }
 
+    /** Pinça vertical: letra ao vivo (o slider acompanha) e selo "Letra 52". */
+    override fun onPinchFont(sp: Int) {
+        update { it.copy(fontSp = PinchMath.clampFont(sp)) }
+        prompter.showHud("Letra " + settings.fontSp)
+    }
+
+    /** Pinça horizontal: margem ao vivo e selo "Margem 12%". */
+    override fun onPinchMargin(pct: Int) {
+        update { it.copy(marginPct = PinchMath.clampMargin(pct)) }
+        prompter.showHud("Margem " + settings.marginPct + "%")
+    }
+
+    /** Soltou os dedos: grava na hora (commit síncrono) como novo padrão. */
+    override fun onPinchEnd(axis: PinchMath.Axis) {
+        when (axis) {
+            PinchMath.Axis.VERTICAL -> { prefs.saveFontNow(settings.fontSp); prompter.showHud("Letra " + settings.fontSp) }
+            PinchMath.Axis.HORIZONTAL -> { prefs.saveMarginNow(settings.marginPct); prompter.showHud("Margem " + settings.marginPct + "%") }
+            PinchMath.Axis.NONE -> Unit
+        }
+    }
+
     // ---------------- Controle Bluetooth ----------------
 
     /**
@@ -433,17 +485,102 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
                     else Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.58f)
                     Panel(pm.pointerInput(Unit) { detectTapGestures { } }, overlay = true)
                 }
-            } else if (landscape) {
-                Row(Modifier.fillMaxSize()) {
-                    AndroidView(factory = { prompter }, modifier = Modifier.weight(0.45f).fillMaxHeight())
-                    Panel(Modifier.weight(0.55f).fillMaxHeight(), overlay = false)
-                }
             } else {
-                Column(Modifier.fillMaxSize()) {
-                    AndroidView(factory = { prompter }, modifier = Modifier.fillMaxWidth().weight(0.4f))
-                    Panel(Modifier.fillMaxWidth().weight(0.6f), overlay = false)
+                SettingsScreen(landscape)
+            }
+        }
+    }
+
+    /**
+     * Tela de Configurações (v0.3.0): barra de ações fina (1 linha) + prévia ao vivo com contorno
+     * (60% por padrão) + divisória arrastável (30–70%, salva sozinha) + painel de ajustes rolável.
+     */
+    @Composable
+    private fun SettingsScreen(landscape: Boolean) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            ActionBar()
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val totalPx = with(LocalDensity.current) { (if (landscape) maxWidth else maxHeight).toPx() }
+                val previewW = splitPct / 100f
+                if (landscape) {
+                    Row(Modifier.fillMaxSize()) {
+                        Preview(Modifier.weight(previewW).fillMaxHeight())
+                        SplitHandle(vertical = true, totalPx = totalPx)
+                        Panel(Modifier.weight(1f - previewW).fillMaxHeight(), overlay = false)
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        Preview(Modifier.fillMaxWidth().weight(previewW))
+                        SplitHandle(vertical = false, totalPx = totalPx)
+                        Panel(Modifier.fillMaxWidth().weight(1f - previewW), overlay = false)
+                    }
                 }
             }
+        }
+    }
+
+    /** Barra de ações compacta (~38 dp): Sair · Testar prévia · Início do roteiro. */
+    @Composable
+    private fun ActionBar() {
+        Row(
+            Modifier.fillMaxWidth().height(38.dp).background(Color(0xFF101010)).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SmallAction("✕ Sair", Color(0xFFFF8A80)) { exitScreen() }
+            SmallAction(if (active) "⏸ Pausar" else "▶ Testar prévia", Color(0xFFA5D6A7)) { togglePlay() }
+            SmallAction("⏮ Início do roteiro", Color.White) { perform(PrompterAction.RESTART) }
+            Text(title, color = Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = 6.dp))
+        }
+    }
+
+    @Composable
+    private fun SmallAction(label: String, color: Color, onClick: () -> Unit) {
+        Box(
+            Modifier.fillMaxHeight()
+                .focusProperties { canFocus = false } // o controle nunca "clica" aqui
+                .clickable { onClick() }
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(label, color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+    }
+
+    /** Prévia ao vivo com contorno bem visível e rótulo pequeno. Gestos (arraste da guia, pinça) funcionam aqui. */
+    @Composable
+    private fun Preview(modifier: Modifier) {
+        Box(
+            modifier.padding(6.dp)
+                .border(2.5.dp, Amber, RoundedCornerShape(12.dp))
+                .padding(2.5.dp)
+                .clip(RoundedCornerShape(10.dp))
+        ) {
+            AndroidView(factory = { prompter }, modifier = Modifier.fillMaxSize())
+            Text(
+                "Prévia ao vivo", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
+                    .background(Amber.copy(alpha = 0.85f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp)
+            )
+        }
+    }
+
+    /** Divisória arrastável (alvo de toque de 28 dp) entre prévia e ajustes; salva ao soltar. */
+    @Composable
+    private fun SplitHandle(vertical: Boolean, totalPx: Float) {
+        var startPct by remember { mutableStateOf(splitPct) }
+        var acc by remember { mutableStateOf(0f) }
+        val drag = Modifier.pointerInput(vertical, totalPx) {
+            val onStart: (androidx.compose.ui.geometry.Offset) -> Unit = { startPct = splitPct; acc = 0f }
+            val onEnd: () -> Unit = { prefs.savePreviewSplitNow(splitPct) }
+            if (vertical) detectHorizontalDragGestures(onDragStart = onStart, onDragEnd = onEnd, onDragCancel = onEnd) { ch, d ->
+                ch.consume(); acc += d; splitPct = SplitMath.fromDrag(startPct, acc, totalPx)
+            } else detectVerticalDragGestures(onDragStart = onStart, onDragEnd = onEnd, onDragCancel = onEnd) { ch, d ->
+                ch.consume(); acc += d; splitPct = SplitMath.fromDrag(startPct, acc, totalPx)
+            }
+        }
+        val box = if (vertical) Modifier.width(28.dp).fillMaxHeight() else Modifier.height(28.dp).fillMaxWidth()
+        val pill = if (vertical) Modifier.width(5.dp).height(56.dp) else Modifier.width(56.dp).height(5.dp)
+        Box(box.then(drag), contentAlignment = Alignment.Center) {
+            Box(pill.background(Color(0xFF9E9E9E), RoundedCornerShape(3.dp)))
         }
     }
 
@@ -465,23 +602,28 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         val s = settings
         Column(
             modifier.background(if (overlay) Color(0xCC101010) else Color(0xF0101010), RoundedCornerShape(16.dp))
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(12.dp)
+                .then(if (overlay) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
+                .padding(horizontal = 12.dp, vertical = if (overlay) 12.dp else 6.dp)
         ) {
-            // Cabeçalho fixo (fora da rolagem) com botão sempre visível.
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Configurações · " + title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
-                if (overlay) BigButton("Fechar ✕", Gray, Modifier, 15) { closePanel() }
-                else BigButton("Sair", Red, Modifier, 16) { exitScreen() }
-            }
-            Text(
-                if (overlay) "O texto continua no mesmo ponto. Toque fora do painel ou aperte Select para voltar. Tudo é salvo automaticamente."
-                else "A prévia mostra cada ajuste ao vivo. Tudo é salvo automaticamente.",
-                color = Dim, fontSize = 12.sp
-            )
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BigButton(if (active) "Pausar prévia" else "▶ Testar prévia", if (active) Gray else Green, Modifier.weight(1.3f), 16) { togglePlay() }
-                BigButton("Início do roteiro", Gray, Modifier.weight(1f), 14) { perform(PrompterAction.RESTART) }
+            if (overlay) {
+                // Cabeçalho fixo (fora da rolagem) com botão sempre visível.
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Configurações · " + title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                    BigButton("Fechar ✕", Gray, Modifier, 15) { closePanel() }
+                }
+                Text(
+                    "O texto continua no mesmo ponto. Toque fora do painel ou aperte Select para voltar. Tudo é salvo automaticamente.",
+                    color = Dim, fontSize = 12.sp
+                )
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BigButton(if (active) "Pausar prévia" else "▶ Testar prévia", if (active) Gray else Green, Modifier.weight(1.3f), 16) { togglePlay() }
+                    BigButton("Início do roteiro", Gray, Modifier.weight(1f), 14) { perform(PrompterAction.RESTART) }
+                }
+            } else {
+                Text(
+                    "Na prévia: 2 dedos na vertical = letra · 2 dedos na horizontal = margem · arraste a linha guia. Tudo é salvo sozinho.",
+                    color = Dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp)
+                )
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 SliderRow("Tamanho da letra", "" + s.fontSp + " sp", s.fontSp, 24, 96) { v -> update { it.copy(fontSp = v) } }
@@ -512,7 +654,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
                     BigButton(if (overlay) "Sair da gravação" else "Voltar à lista", Red, Modifier.weight(1f), 14) { exitScreen() }
                 }
                 Text(
-                    "Controle: OK = Play/Pausa (3-2-1 só no início do roteiro) · ↑/↓ = velocidade (vira o novo padrão) · →/← = avançar/voltar · B curto = início do take · B segurado ou duplo = início do roteiro · Select = abrir/fechar Configurações na gravação · Arraste a linha guia com o dedo na tela de gravação.",
+                    "Controle: OK = Play/Pausa (3-2-1 só no início do roteiro) · ↑/↓ = velocidade (vira o novo padrão) · →/← = avançar/voltar · B curto = início do take · B segurado ou duplo = início do roteiro · Select = abrir/fechar Configurações na gravação · Na tela do texto: arraste a linha guia; pinça vertical (2 dedos) = letra; pinça horizontal = margem.",
                     color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)
                 )
             }

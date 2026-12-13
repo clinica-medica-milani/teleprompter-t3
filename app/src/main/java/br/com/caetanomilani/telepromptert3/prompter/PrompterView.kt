@@ -26,6 +26,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import br.com.caetanomilani.telepromptert3.core.GuideMath
+import br.com.caetanomilani.telepromptert3.core.PinchMath
 import br.com.caetanomilani.telepromptert3.core.PlaybackLogic
 import br.com.caetanomilani.telepromptert3.core.TakeNav
 import br.com.caetanomilani.telepromptert3.core.SpeedMath
@@ -50,6 +51,12 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
         fun onGuideDragging(pct: Int)
         /** Soltou o dedo depois de arrastar a linha guia. */
         fun onGuideDragged(pct: Int)
+        /** Pinça vertical (2 dedos) mudou a letra (já limitada 24–96 sp). */
+        fun onPinchFont(sp: Int)
+        /** Pinça horizontal (2 dedos) mudou a margem lateral (já limitada 0–35%). */
+        fun onPinchMargin(pct: Int)
+        /** Soltou os dedos depois de uma pinça que travou num eixo (salvar como padrão). */
+        fun onPinchEnd(axis: PinchMath.Axis)
     }
 
     var listener: Listener? = null
@@ -114,6 +121,9 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
     private var downY = 0f
     private var grabbingGuide = false
     private var draggingGuide = false
+    /** Pinça em andamento (2 dedos) e "gesto consumido": nada vira toque até todos os dedos saírem. */
+    private var pinch: PinchMath.Session? = null
+    private var gestureConsumed = false
 
     val isActive: Boolean get() = isPlaying || counting
     val progress: Float get() = SpeedMath.progress(offsetPx, maxOffset())
@@ -347,31 +357,77 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
         }
     }
 
+    private fun spanX(e: MotionEvent): Float = abs(e.getX(0) - e.getX(1))
+    private fun spanY(e: MotionEvent): Float = abs(e.getY(0) - e.getY(1))
+
+    private fun startPinch(e: MotionEvent) {
+        // Um arraste da linha guia em andamento termina (e é salvo) antes da pinça começar.
+        if (draggingGuide) listener?.onGuideDragged(guidePct)
+        grabbingGuide = false; draggingGuide = false
+        gestureConsumed = true
+        pinch = PinchMath.Session(
+            fontSp, marginPct, spanX(e), spanY(e),
+            lockPx = PinchMath.LOCK_DP * density,
+            pxPerSp = PinchMath.DP_PER_SP * density,
+            pxPerPct = PinchMath.DP_PER_MARGIN_PCT * density,
+        )
+    }
+
+    private fun endPinch() {
+        val p = pinch ?: return
+        pinch = null
+        if (p.axis != PinchMath.Axis.NONE) listener?.onPinchEnd(p.axis)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // Coordenadas já vêm no espaço da View (espelho H/V considerado pelo Android).
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x; downY = event.y
+                gestureConsumed = false; pinch = null
                 grabbingGuide = guideOn && height > 0 && GuideMath.isNearGuide(event.y, guideY(), GuideMath.GRAB_DP * density)
                 draggingGuide = false
-                if (grabbingGuide) parent?.requestDisallowInterceptTouchEvent(true)
+                // Pede ao pai (Compose) para não roubar o gesto: arraste e pinça são desta View.
+                parent?.requestDisallowInterceptTouchEvent(true)
             }
-            MotionEvent.ACTION_MOVE -> if (grabbingGuide) {
-                if (!draggingGuide && GuideMath.isDrag(event.y - downY, touchSlop)) draggingGuide = true
-                if (draggingGuide) {
-                    val pct = GuideMath.pctFromY(event.y, height.toFloat())
-                    if (pct != guidePct) { guidePct = pct; invalidate(); listener?.onGuideDragging(pct) }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (event.pointerCount >= 2 && pinch == null) startPinch(event)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val p = pinch
+                if (p != null) {
+                    if (event.pointerCount >= 2 && p.update(spanX(event), spanY(event))) {
+                        when (p.axis) {
+                            PinchMath.Axis.VERTICAL -> listener?.onPinchFont(p.font)
+                            PinchMath.Axis.HORIZONTAL -> listener?.onPinchMargin(p.margin)
+                            PinchMath.Axis.NONE -> Unit
+                        }
+                    }
+                } else if (grabbingGuide && !gestureConsumed) {
+                    if (!draggingGuide && GuideMath.isDrag(event.y - downY, touchSlop)) { draggingGuide = true; gestureConsumed = true }
+                    if (draggingGuide) {
+                        val pct = GuideMath.pctFromY(event.y, height.toFloat())
+                        if (pct != guidePct) { guidePct = pct; invalidate(); listener?.onGuideDragging(pct) }
+                    }
+                } else if (!gestureConsumed && (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop)) {
+                    gestureConsumed = true // arraste comum: não vira toque
                 }
             }
+            MotionEvent.ACTION_POINTER_UP -> {
+                // Saiu um dos dedos: a pinça termina aqui (o gesto continua consumido até o último dedo sair).
+                if (event.pointerCount <= 2) endPinch()
+            }
             MotionEvent.ACTION_UP -> {
+                endPinch()
                 if (draggingGuide) listener?.onGuideDragged(guidePct)
-                else if (abs(event.x - downX) <= touchSlop && abs(event.y - downY) <= touchSlop) { performClick(); listener?.onTap() }
-                grabbingGuide = false; draggingGuide = false
+                else if (!gestureConsumed && abs(event.x - downX) <= touchSlop && abs(event.y - downY) <= touchSlop) { performClick(); listener?.onTap() }
+                grabbingGuide = false; draggingGuide = false; gestureConsumed = false
             }
             MotionEvent.ACTION_CANCEL -> {
+                endPinch()
                 if (draggingGuide) listener?.onGuideDragged(guidePct)
-                grabbingGuide = false; draggingGuide = false
+                grabbingGuide = false; draggingGuide = false; gestureConsumed = false
             }
         }
         return true

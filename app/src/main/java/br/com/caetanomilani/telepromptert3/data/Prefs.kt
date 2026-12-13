@@ -2,6 +2,7 @@ package br.com.caetanomilani.telepromptert3.data
 
 import android.content.Context
 import br.com.caetanomilani.telepromptert3.controller.BindingMap
+import br.com.caetanomilani.telepromptert3.core.SplitMath
 import br.com.caetanomilani.telepromptert3.core.ZoneBrightness
 
 enum class OrientationMode(val label: String) {
@@ -82,6 +83,14 @@ class Prefs(context: Context) {
 
     /** Linha guia arrastada com o dedo: gravada na hora (commit síncrono) como nova posição padrão. */
     fun saveGuideNow(pct: Int) { sp.edit().putInt("guidePct", pct.coerceIn(15, 60)).commit() }
+
+    /** Pinça na tela: letra/margem gravadas na hora (commit síncrono) como novo padrão. */
+    fun saveFontNow(sp: Int) { this.sp.edit().putInt("fontSp", sp.coerceIn(24, 96)).commit() }
+    fun saveMarginNow(pct: Int) { sp.edit().putInt("marginPct", pct.coerceIn(0, 35)).commit() }
+
+    /** Altura da prévia ao vivo na tela de Configurações (30–70%, padrão 60%). */
+    fun loadPreviewSplit(): Int = SplitMath.clampPct(sp.getInt("previewSplitPct", SplitMath.DEFAULT_PCT))
+    fun savePreviewSplitNow(pct: Int) { sp.edit().putInt("previewSplitPct", SplitMath.clampPct(pct)).commit() }
 
     fun loadBindings(): BindingMap = BindingMap.fromStrings { k -> if (bp.contains(k)) bp.getString(k, "") else null }
 

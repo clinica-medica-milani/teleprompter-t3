@@ -4,6 +4,26 @@ App Android de Teleprompter dedicado para o **Desview T3** (celular com tela AMO
 
 Feito sob medida para o Dr. Caetano Milani, substituindo o app oficial (com anúncios, tela que apaga e ajustes travados).
 
+## Novidades da v0.3.0 (gestos diretos, Configurações compactas e Fase 3: painel somente leitura)
+
+- **Gestos direto na tela** (em **Gravar** e na **prévia** de Configurações; salvos na hora como padrão, com selo de ~1 s no canto, espelhado com o texto):
+  - **Pinça vertical** (2 dedos): afastar = letra maior, aproximar = menor (24–96 sp) → `Letra 52`.
+  - **Pinça horizontal**: afastar = margem menor (texto mais largo), aproximar = maior (0–35%) → `Margem 12%`.
+  - **Trava de eixo:** decidida no começo da pinça (após ~14 dp, pela razão |Δy| × |Δx| da distância entre os dedos); travada, nunca mistura letra e margem até soltar os dedos.
+  - **Linha guia arrastável** (±32 dp, 15–60%) agora também na prévia, sincronizando o slider → `Linha guia 34%`.
+  - Pinça e arraste consomem o gesto: não disparam Play/Pausa (Gravar) nem abrem o painel por engano. Controles do Desview T3 inalterados.
+  - Lógica pura e testada em `core/PinchMath.kt` (`PinchMath`, `SplitMath`) e `core/GuideMath.kt`.
+- **Configurações redesenhadas:** barra de ações fina de 1 linha (**Sair · Testar prévia · Início do roteiro**), prévia ao vivo com contorno amarelo e rótulo "Prévia ao vivo" (60% da altura por padrão) e **divisória arrastável** (alça de 28 dp) entre prévia e ajustes, de 30% a 70%, salva automaticamente. Deitado, a divisão é lado a lado.
+- **Fase 3 — Painel (somente leitura):** botão na lista principal. Chave do agente (`pa_…`) colada uma vez, validada (`^pa_[A-Za-z0-9_-]{20,80}$`), **Testar conexão** (`GET eu`: nome do agente e nº de espaços), **Trocar chave**, **Apagar chave**; apelido local por espaço (a API não devolve o nome do espaço). Fluxo: espaço → projeto → `teleprompter*.txt` → **Baixar**.
+  - **Cache offline** (`files/painel/`, arquivo privado): seção **"Do painel"** (selo *offline*) separada dos **textos avulsos** (que seguem no mesmo `scripts.json`, sem migração). **Verificar atualizações** compara o md5; se mudou: selo "Atualização disponível" e **Atualizar**. Sem internet usa o cache. **Remover do celular** apaga só a cópia local. Roteiros do painel são somente leitura no app (sem Editar) e gravam igual aos avulsos (TAKE/CORTE/CENA/BLOCO).
+  - **Cliente HTTP só GET** e só `https://painel.caetanomilani.com.br/api/agente/v1/` (garantido no código e em teste); nunca chama `guia` nem POST/PATCH/PUT/DELETE. Download por `Range` em fatias (até 16 MB), junta e confere MD5 (`X-File-MD5` e md5 da listagem); texto UTF-8 sem BOM, quebras `\n`. Timeouts 15 s/30 s, tudo fora da thread principal, mensagens do servidor (`{"error": …}`) mostradas ao usuário.
+  - **Chave cifrada** com AES-256-GCM, chave gerada no **Android Keystore** (não exportável); só IV + cifrado em SharedPreferences privadas. Nunca é logada nem mostrada inteira (só `pa_xxxx…`).
+  - **Manifest:** permissão `INTERNET` (agora presente), `usesCleartextTraffic=false`, `network_security_config` sem cleartext, `allowBackup=false` e regras de backup/transferência que excluem tudo.
+
+### Como obter a chave no painel
+
+No painel: **Configurações → Agente IA** → no agente usado pelo teleprompter, **Gerar chave**, escolha o(s) espaço(s) e copie a chave `pa_…` (ela é mostrada uma vez só). No app: **Painel (somente leitura)** → cole → **Salvar e testar**. Para revogar, use **Revogar** no painel e **Apagar chave** no app.
+
 ## Novidades da v0.2.2 (ajustes pedidos após o teste da v0.2.1 no T3)
 
 - **Botão "Sair"** fixo no cabeçalho da tela de Configurações (volta à lista sem o gesto Voltar do Android).
@@ -40,11 +60,11 @@ Feito sob medida para o Dr. Caetano Milani, substituindo o app oficial (com anú
 
 - **Calibrar controle:** toque numa ação e aperte o botão ou mova o joystick; evita duplicidade e tem "Restaurar padrão Desview T3".
 - **Diagnóstico** (da v0.1.0) continua disponível como ferramenta auxiliar.
-- Nenhuma permissão de internet nesta fase.
+- Nenhuma permissão de internet nesta fase (a partir da v0.3.0 há `INTERNET`, só para ler o painel).
 
-## Próxima fase
+## Situação — Fase 3 (v0.3.0): concluída
 
-- **Fase 3:** baixar o roteiro de gravação do painel (chave somente‑leitura) com uso offline.
+- Roteiro de gravação baixado do painel com chave somente‑leitura e uso offline (ver "Novidades da v0.3.0").
 
 ## Tecnologia
 
