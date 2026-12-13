@@ -1,0 +1,58 @@
+# CLAUDE.md — Teleprompter T3
+
+App Android (Kotlin + Jetpack Compose + `PrompterView` própria com `Choreographer`/`StaticLayout`) feito sob medida para o
+Dr. Caetano Milani usar no **Desview T3** (tela atrás do vidro + controle Bluetooth HID). Repositório: `drcaetanomilani/teleprompter-t3`.
+Estado atual e pendências: ver **CONTINUAR.md**.
+
+## Regras de trabalho (sempre)
+- **Segredos:** nunca abrir, imprimir, copiar ou commitar `signing.properties`, `*.jks`/keystore ou senhas. A assinatura vem só da
+  variável `T3_SIGNING_PROPS` (arquivo FORA do repo). Nunca commitar APK. Conferir `git status` antes de cada commit.
+- **Não tocar:** sessão tmux `prs78`; `/workspace/analise-painel-0009-0010/painel-caetanomilani`. O código do painel em
+  `/workspace/aprovacoes-2026-12-09/deploy-main` é **somente leitura** (consultar contrato da API; nunca alterar/deployar o painel,
+  DNS, site ou Drive).
+- **Push / tag / Release só quando a tarefa pedir explicitamente** (algumas tarefas pedem só commit local).
+- **App somente leitura no painel:** o cliente HTTP só faz GET (garantido em `PainelClient.request` e em teste); nunca chamar
+  `GET guia` (grava "lido") nem POST/PATCH/PUT/DELETE. Chave `pa_…` cifrada (AES-256-GCM, Android Keystore), nunca logada.
+- Se a API não trouxer a informação necessária, **parar e descrever as opções** em vez de inventar regra ou fazer N chamadas pesadas.
+- Lógica nova vai em funções **puras** (`core/` ou `painel/`) com testes JVM; testes não podem depender de `org.json` (stub do
+  android.jar) — usar `painel/MiniJson.kt`.
+- Não mudar gestos/controle sem pedido explícito (ver "Gestos" abaixo). Textos ao usuário em português simples.
+- Commits terminam com as linhas de atribuição pedidas pelo sistema (Co-Authored-By / Claude-Session).
+
+## Build, testes, assinatura e release
+```bash
+export JAVA_HOME=/home/box/tools/jdk-17 PATH="/home/box/tools/jdk-17/bin:$PATH" ANDROID_HOME=/home/box/android-sdk
+export T3_SIGNING_PROPS=/workspace/teleprompter-desview/keystore/signing.properties
+./gradlew clean testDebugUnitTest assembleRelease          # APK: app/build/outputs/apk/release/app-release.apk
+$ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+#   SHA-256 do certificado TEM de ser 8b05f947a9efc483a704801ff085491dda7c9994536f5c917403710ec4e4c847
+```
+- Contagem de testes: somar `tests/failures/errors` dos XML em `app/build/test-results/testDebugUnitTest/`.
+- Versão: `app/build.gradle.kts` (`versionCode`, `versionName`) — subir os dois a cada release.
+- Entrega padrão: copiar APK para `/workspace/teleprompter-desview/releases/teleprompter-t3-vX.Y.Z.apk`, escrever
+  `notes-vX.Y.Z.md` (português leigo, estilo das anteriores) na mesma pasta, seção "Novidades da vX.Y.Z" no README,
+  commit na `main`, `git push`, `git tag -a vX.Y.Z`, `git push origin vX.Y.Z`,
+  `gh release create vX.Y.Z <apk> --title "Teleprompter T3 vX.Y.Z" --notes-file <notes> --latest`,
+  e validar `curl -sI -L https://github.com/drcaetanomilani/teleprompter-t3/releases/download/vX.Y.Z/teleprompter-t3-vX.Y.Z.apk` → 200.
+- O tamanho do APK costuma repetir entre versões (preenchimento da assinatura); conferir pelo hash/versionCode, não pelo tamanho.
+
+## Arquitetura (resumo)
+- `MainActivity` — lista: seção "Do painel" (cache offline, somente leitura) + "Textos avulsos" (`scripts.json`), botão Guia "?".
+- `PainelActivity` — chave, Testar conexão (`GET eu`), parceiros (espaços), projetos em desenvolvimento, `teleprompter*.txt` → Baixar.
+- `prompter/PrompterActivity` — Gravar e Configurações na MESMA Activity (`core/ScreenNav`); uma única `PrompterView`
+  passada entre telas via `PrompterHost` (FrameLayout novo + `removeView` do pai antigo). Guia "?" como camada Compose (não `Dialog`).
+- `prompter/PrompterView` — texto rolante; toques: `GuideDrag` (linha guia), `PinchMath` (pinça), `OneFingerDrag` (1 dedo fora
+  da guia) + `MirrorGesture`. Selo/HUD centralizado no topo (76 dp em Gravar, 12 dp na prévia).
+- `core/` lógica pura testada; `painel/` API (MiniJson, PainelClient com transporte injetável, cache, filtro, nomes);
+  `data/Prefs` (SharedPreferences), `data/ScriptStore`; `controller/ControllerBinding` (mapeamento e calibração).
+
+## Gestos e controle (comportamento aprovado — manter)
+- Toque rápido = Play/Pausa (3-2-1 só saindo do início; retomar no meio é imediato). Mesma regra do OK do controle.
+- Arraste que começa na faixa da linha guia (±32 dp) = move a guia (5%–95%), contínuo até soltar, sem pulo.
+- Arraste DIRETO fora da guia (rawX/rawY, ≥52 dp, eixo dominante 1,5×, idempotente): → H normal, ← H ligado, ↓ V normal, ↑ V ligado.
+- Segurar ~350 ms parado fora da guia + arrastar = mover o texto (vibração, selo "Mover texto", pausa; respeita espelho V; 0..maxOffset).
+  Segurar e soltar = nada.
+- Pinça 2 dedos: vertical = letra (24–96), horizontal = margem (0–35%); trava de eixo; 2º dedo cancela gestos de 1 dedo.
+- Gravar: ⚙ (canto sup. esquerdo) e "Sair" (direito), nunca focáveis pelo controle. Sair/Voltar das Configurações volta à origem.
+- Controle padrão: OK (BUTTON_A) Play/Pausa · joystick ↑/↓ velocidade (passo 2, vira padrão) · →/← avançar/voltar · B curto =
+  início do take, segurar/duplo = início do roteiro · Select = abrir Configurações (de novo = voltar à gravação).
