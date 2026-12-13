@@ -22,8 +22,9 @@ import java.text.Normalizer
  * ```
  * - Cabeçalhos (STORY, PRÉ-VÍDEO, VÍDEO, PÓS-VÍDEO) viram rótulos discretos; CORTE vira um separador visível.
  *   Aceita variações sem acento, em qualquer caixa, com ":" ou hífen/espaço ("pre video", "Pós-Vídeo:").
- * - No VÍDEO, cada trecho terminado em "//" é um take. O "//" NÃO aparece: vira um rótulo discreto "Take N"
- *   no começo de cada take e um espaço visível entre um take e outro.
+ * - No VÍDEO, cada parágrafo terminado em "//" é um take: aparece como escrito, com o "//" VISÍVEL no fim, e o
+ *   parágrafo seguinte começa logo na linha de baixo (sem linha em branco nem rótulo). O começo de cada parágrafo
+ *   entra em [Resultado.inicios] (botão B "início do take"), sem nada desenhado.
  * - Seção cuja narração é só "-" (sem texto ainda) aparece normalmente, com um traço discreto "—"; nada de erro.
  * - É formato novo quando a PRIMEIRA linha com texto é um desses cabeçalhos. Qualquer outro texto (formato antigo,
  *   textos avulsos) aparece como sempre, com o destaque das linhas TAKE/CORTE/CENA/BLOCO.
@@ -32,7 +33,7 @@ import java.text.Normalizer
  */
 object RoteiroFormato {
 
-    enum class Tipo { SECAO, CORTE, TAKE, VAZIO, MARCADOR_ANTIGO }
+    enum class Tipo { SECAO, CORTE, VAZIO, MARCADOR_ANTIGO }
 
     /** Trecho [inicio, fim) do texto exibido. */
     data class Trecho(val inicio: Int, val fim: Int, val tipo: Tipo)
@@ -52,7 +53,6 @@ object RoteiroFormato {
     const val POS_VIDEO = "PÓS-VÍDEO"
     const val CORTE_ROTULO = "─── CORTE ───"
     const val VAZIO_ROTULO = "—"
-    fun rotuloTake(n: Int) = "Take " + n
 
     /**
      * Mesma comparação do Painel (functions/shared/teleprompter.js, tpTitulo + pjPlain): sem acento, sem caixa, e
@@ -166,27 +166,17 @@ object RoteiroFormato {
         return Resultado(texto, trechos, b.inicios.filter { it <= texto.length }, true)
     }
 
-    /** Takes do VÍDEO: cada trecho até um "//" no fim da linha. O "//" vira rótulo "Take N" + espaço entre takes. */
+    /**
+     * Takes do VÍDEO: cada parágrafo vai até um "//" no fim da linha. O texto sai como escrito (com o "//"),
+     * sem linhas em branco entre parágrafos; o começo de cada um é um alvo do botão B.
+     */
     private fun escreverTakes(b: Builder, corpo: List<String>) {
-        val takes = ArrayList<List<String>>()
-        var atual = ArrayList<String>()
+        var inicioDoTake = true
         for (l in corpo) {
             val t = l.trimEnd()
-            if (t.endsWith("//")) {
-                val semMarca = t.removeSuffix("//").trimEnd()
-                if (semMarca.isNotBlank()) atual.add(semMarca)
-                takes.add(atual); atual = ArrayList()
-            } else atual.add(t)
-        }
-        takes.add(atual) // texto depois do último "//" (se houver)
-        var n = 0
-        for (tk in takes) {
-            val linhas = tk.dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }
-            if (linhas.isEmpty()) continue
-            n++
-            if (n > 1) b.novaLinha(1) // espaço visível entre takes
-            b.linha(rotuloTake(n), Tipo.TAKE, inicio = true)
-            linhas.forEach { b.linha(it) }
+            if (t.isBlank()) continue // sem espaço extra entre parágrafos
+            b.linha(t, inicio = inicioDoTake)
+            inicioDoTake = t.endsWith("//")
         }
     }
 }

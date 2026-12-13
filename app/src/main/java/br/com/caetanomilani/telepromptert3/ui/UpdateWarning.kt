@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.caetanomilani.telepromptert3.core.Animacoes
@@ -44,7 +45,11 @@ fun animacoesDoSistema(ctx: Context): Boolean = Animacoes.ligadas(
  * Com "Remover animações" ligado no Android, fica parado (estático), com a mesma cor e texto.
  */
 @Composable
-fun UpdateWarning(modifier: Modifier = Modifier, text: String = BibliotecaLogic.AVISO, fontSize: Int = 14) {
+fun UpdateWarning(
+    modifier: Modifier = Modifier, text: String = BibliotecaLogic.AVISO, fontSize: Int = 14,
+    /** Uma linha só (barra fechada do índice); o leitor de tela continua lendo o aviso completo. */
+    compact: Boolean = false,
+) {
     val ctx = LocalContext.current
     val animar = remember { animacoesDoSistema(ctx) }
     val a = if (animar) {
@@ -53,12 +58,13 @@ fun UpdateWarning(modifier: Modifier = Modifier, text: String = BibliotecaLogic.
     } else 0.6f
     Box(
         modifier.fillMaxWidth()
-            .clearAndSetSemantics { contentDescription = "Atenção: " + text; liveRegion = LiveRegionMode.Polite }
+            .clearAndSetSemantics { contentDescription = "Atenção: " + BibliotecaLogic.AVISO; liveRegion = LiveRegionMode.Polite }
             // Pisca o FUNDO (o texto branco fica sempre legível).
             .background(lerp(Color(0xFF3A1A00), Color(0xFFB34700), a), RoundedCornerShape(10.dp))
             .border(2.dp, Amber, RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = if (compact) 3.dp else 8.dp)
     ) {
-        Text("⚠ " + text, color = Color.White, fontSize = fontSize.sp, fontWeight = FontWeight.Bold)
+        Text("⚠ " + text, color = Color.White, fontSize = fontSize.sp, fontWeight = FontWeight.Bold,
+            maxLines = if (compact) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
     }
 }

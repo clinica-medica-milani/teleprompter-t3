@@ -57,6 +57,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import br.com.caetanomilani.telepromptert3.ui.ArtButton
+import br.com.caetanomilani.telepromptert3.core.Acordeao
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.stateDescription
 import br.com.caetanomilani.telepromptert3.data.Script
 import br.com.caetanomilani.telepromptert3.painel.CachedScript
 import br.com.caetanomilani.telepromptert3.painel.Painel
@@ -108,6 +114,8 @@ class MainActivity : ComponentActivity() {
     private var removingPainel by mutableStateOf<CachedScript?>(null)
     /** Ids de roteiros com configuração própria (selo "config. própria" x "segue o padrão"). */
     private var ajustados by mutableStateOf<Set<String>>(emptySet())
+    /** Índice: id do único roteiro aberto (null = todos fechados). Ver core/Acordeao. */
+    private var aberto by mutableStateOf<String?>(null)
     private var painelBusy by mutableStateOf(false)
     private var painelMsg by mutableStateOf("")
     private val io: ExecutorService = Executors.newSingleThreadExecutor()
@@ -163,7 +171,9 @@ class MainActivity : ComponentActivity() {
         val l = Painel.cacheStore(this).list()
         painelItems.clear(); painelItems.addAll(l.filter { it.desatualizado } + l.filterNot { it.desatualizado })
         val cfg = Prefs(this).configs()
-        ajustados = (scripts.map { it.id } + l.map { it.scriptId }).filter { cfg.ajustado(it) }.toSet()
+        val ids = scripts.map { it.id } + l.map { it.scriptId }
+        ajustados = ids.filter { cfg.ajustado(it) }.toSet()
+        aberto = Acordeao.validar(aberto, ids) // apagado: fecha
     }
 
     override fun onDestroy() { io.shutdownNow(); super.onDestroy() }
@@ -302,9 +312,8 @@ class MainActivity : ComponentActivity() {
                         RoteiroCard(
                             landscape, c.linha, "Baixado em " + dateFmt.format(Date(c.baixadoEm)), c.scriptId,
                             badges = listOfNotNull(
-                                "do Painel" to Color(0xFF4527A0),
-                                if (!c.noPainel) "não está mais no Painel" to Color(0xFF555555) else null,
-                                if (c.editado) "editado no celular" to Color(0xFF6D4C41) else null,
+                                if (!c.noPainel) "fora do Painel" to Color(0xFF555555) else null,
+                                if (c.editado) "editado" to Color(0xFF6D4C41) else null,
                             ),
                             outdated = c.desatualizado,
                             onUpdate = { updateFromPainel(c) },
@@ -371,8 +380,10 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Cartão de um roteiro (do Painel ou à mão): título, selos, aviso piscando se a cópia estiver velha e
-     * os 4 botões-arte em grade 2x2. Em paisagem, os botões ficam à direita do título.
+     * Um roteiro no índice (v0.4.1): BARRA RETRÁTIL. Fechada = uma linha compacta com título · equipe e os selos de
+     * aviso (e, se a cópia estiver velha, a faixa piscando logo abaixo). Tocar abre (barra AMARELA) e mostra os
+     * detalhes + os 4 botões-arte em grade 2x2; tocar de novo fecha; abrir outro fecha este (core/Acordeao).
+     * Em paisagem, os botões ficam à direita dos detalhes.
      */
     @Composable
     private fun RoteiroCard(
@@ -380,51 +391,73 @@ class MainActivity : ComponentActivity() {
         preview: String = "", outdated: Boolean = false, onUpdate: (() -> Unit)? = null,
         onEdit: () -> Unit, onDelete: () -> Unit,
     ) {
+        val open = Acordeao.estaAberto(aberto, scriptId)
         val own = ajustados.contains(scriptId)
-        val info: @Composable () -> Unit = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                badges.forEach { (t, c) -> Badge(t, c) }
-                Badge(if (own) "config. própria" else "segue o padrão", if (own) Color(0xFF00695C) else Color(0xFF333333))
+        val shape = RoundedCornerShape(12.dp)
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                .background(if (outdated) Color(0xFF1E1408) else Color(0xFF14121C), shape)
+                .then(if (open) Modifier.border(2.dp, Amber, shape) else Modifier)
+        ) {
+            // ---- Barra (sempre visível) ----
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape)
+                    .background(if (open) Amber else Color.Transparent)
+                    .clickable(role = Role.Button, onClickLabel = if (open) "fechar" else "abrir") { aberto = Acordeao.tocar(aberto, scriptId) }
+                    .semantics {
+                        stateDescription = if (open) "aberto" else "fechado"
+                        if (open) collapse { aberto = null; true } else expand { aberto = scriptId; true }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title, color = if (open) Color.Black else Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                badges.forEach { (t, c) -> Badge(t, c, Modifier.padding(start = 6.dp)) }
+                Text(if (open) "▴" else "▾", color = if (open) Color.Black else Dim, fontSize = 20.sp, modifier = Modifier.padding(start = 8.dp))
             }
-            Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-            if (preview.isNotBlank()) Text(preview, color = Dim, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(sub, color = Color(0xFF808080), fontSize = 12.sp)
-            if (outdated) {
-                UpdateWarning(Modifier.padding(top = 6.dp))
-                if (onUpdate != null) BigButton("⬇ Baixar nova versão", Color(0xFFB34700), Modifier.fillMaxWidth().padding(top = 6.dp), 15) { onUpdate() }
-            }
-        }
-        val grid: @Composable (Modifier) -> Unit = { m ->
-            Column(m, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ArtButton(R.drawable.btn_gravar, "Gravar: " + title, Modifier.weight(1f)) { openId(scriptId, PrompterActivity.MODE_RECORD) }
-                    ArtButton(R.drawable.btn_teleprompter, "Teleprompter: configuração deste roteiro", Modifier.weight(1f)) { openId(scriptId, PrompterActivity.MODE_SETTINGS) }
+            if (outdated) UpdateWarning(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp, top = if (open) 6.dp else 0.dp),
+                text = if (open) BibliotecaLogic.AVISO else BibliotecaLogic.AVISO_CURTO, fontSize = 13, compact = !open)
+            // ---- Conteúdo (só aberto) ----
+            if (open) {
+                val info: @Composable () -> Unit = {
+                    Badge(if (own) "config. própria" else "segue o padrão", if (own) Color(0xFF00695C) else Color(0xFF333333))
+                    if (preview.isNotBlank()) Text(preview, color = Dim, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                    Text(sub, color = Color(0xFF808080), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+                    if (outdated && onUpdate != null) BigButton("⬇ Baixar nova versão", Color(0xFFB34700), Modifier.fillMaxWidth().padding(top = 6.dp), 15) { onUpdate() }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ArtButton(R.drawable.btn_editar_texto, "Editar texto: " + title, Modifier.weight(1f)) { onEdit() }
-                    ArtButton(R.drawable.btn_apagar, "Apagar: " + title, Modifier.weight(1f)) { onDelete() }
+                val grid: @Composable (Modifier) -> Unit = { m ->
+                    Column(m, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ArtButton(R.drawable.btn_gravar, "Gravar: " + title, Modifier.weight(1f)) { openId(scriptId, PrompterActivity.MODE_RECORD) }
+                            ArtButton(R.drawable.btn_teleprompter, "Teleprompter: configuração deste roteiro", Modifier.weight(1f)) { openId(scriptId, PrompterActivity.MODE_SETTINGS) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ArtButton(R.drawable.btn_editar_texto, "Editar texto: " + title, Modifier.weight(1f)) { onEdit() }
+                            ArtButton(R.drawable.btn_apagar, "Apagar: " + title, Modifier.weight(1f)) { onDelete() }
+                        }
+                    }
                 }
-            }
-        }
-        val box = Modifier.fillMaxWidth().padding(vertical = 5.dp)
-            .background(if (outdated) Color(0xFF1E1408) else Color(0xFF14121C), RoundedCornerShape(14.dp)).padding(12.dp)
-        if (landscape) {
-            Row(box, verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 10.dp)) { info() }
-                grid(Modifier.width(300.dp))
-            }
-        } else {
-            Column(box) {
-                info()
-                grid(Modifier.fillMaxWidth().padding(top = 8.dp).wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 420.dp))
+                val pad = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp)
+                if (landscape) {
+                    Row(pad, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 10.dp)) { info() }
+                        grid(Modifier.width(300.dp))
+                    }
+                } else {
+                    Column(pad) {
+                        info()
+                        grid(Modifier.fillMaxWidth().padding(top = 8.dp).wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 420.dp))
+                    }
+                }
             }
         }
     }
 
     @Composable
-    private fun Badge(text: String, color: Color) {
-        Text(text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(end = 6.dp).background(color, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 2.dp))
+    private fun Badge(text: String, color: Color, modifier: Modifier = Modifier.padding(end = 6.dp)) {
+        Text(text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            modifier = modifier.background(color, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 2.dp))
     }
 
     @Composable

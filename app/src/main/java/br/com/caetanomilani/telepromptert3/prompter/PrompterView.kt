@@ -129,7 +129,7 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
     /** Topo do selo (dp). Ele é CENTRALIZADO na horizontal: com ou sem espelho H nunca encosta nos botões dos cantos. */
     private var hudTopDp = 76f
 
-    /** Início (caractere) de cada linha TAKE/CORTE/CENA/BLOCO e o topo Y real dela no StaticLayout. */
+    /** Início (caractere) de cada marcador (TAKE/CORTE/CENA/BLOCO; seção, corte e parágrafo do VÍDEO) e o topo Y real dele no StaticLayout. */
     private var markerStarts: List<Int> = emptyList()
     private var takeTops: List<Float> = emptyList()
 
@@ -177,8 +177,6 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
                     val fimPar = if (t.fim < rawText.length && rawText[t.fim] == '\n') t.fim + 1 else t.fim
                     s.setSpan(AlignmentSpan.Standard(Layout.Alignment.ALIGN_CENTER), t.inicio, fimPar, Spanned.SPAN_PARAGRAPH)
                 }
-                // Rótulo "Take N" no lugar do "//": pequeno e cinza.
-                RoteiroFormato.Tipo.TAKE -> { span(t, ForegroundColorSpan(0xFF9E9E9E.toInt())); span(t, RelativeSizeSpan(0.5f)) }
                 RoteiroFormato.Tipo.VAZIO -> { span(t, ForegroundColorSpan(0xFF707070.toInt())); span(t, RelativeSizeSpan(0.6f)) }
             }
         }

@@ -4,6 +4,12 @@ App Android de Teleprompter dedicado para o **Desview T3** (celular com tela AMO
 
 Feito sob medida para o Dr. Caetano Milani, substituindo o app oficial (com anúncios, tela que apaga e ajustes travados).
 
+## Novidades da v0.4.1 (// visível nos takes e índice com barras retráteis)
+
+- **Texto rolando** (`core/RoteiroFormato`): no VÍDEO cada parágrafo sai como escrito, com o `//` visível no fim, e o seguinte começa na linha de baixo (sem linha em branco). Removidos o rótulo "Take N" (`rotuloTake`, `Tipo.TAKE` e o span em `PrompterView`). O começo de cada parágrafo continua em `inicios` (botão B / `TakeNav`). Títulos, CORTE, "-" e formato antigo iguais.
+- **Índice da tela principal:** cada roteiro é uma barra retrátil (título · equipe + selos "fora do Painel"/"editado"; aviso piscando compacto logo abaixo, mesmo fechada). Aberta = barra amarela + detalhes + grade 2x2 de artes. Só uma aberta por vez (`core/Acordeao`, testado em `AcordeaoTest`). Semântica: `stateDescription` aberto/fechado + ações expand/collapse.
+- Guia "?" atualizado. 155 testes JVM.
+
 ## Novidades da v0.4.0 (biblioteca central de roteiros, tela inicial com artes e configuração por roteiro)
 
 - **Painel (biblioteca central, PR #89 do Painel):** só `GET teleprompter` (`{"roteiros":[{id, titulo, projeto, numero, espacoId, espacoNome, clienteId, clienteNome, versao, atualizadoEm, tamanho}]}`) e `GET teleprompter/<id>` (`{id, titulo, espacoNome, clienteNome, versao, atualizadoEm, tamanho, texto}`; id = 24 hex; fora da chave = 404; sem chave = 401). Parser tolerante (`roteiros`/`itens`/array puro, campos ausentes). Removidos espaços, projetos, apelidos, `ProjetoFiltro`, `GET eu`/`projetos` e o download por Range.

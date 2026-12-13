@@ -37,23 +37,23 @@ PÓS-VÍDEO
         // "-" = seção sem texto: aparece um traço discreto, sem erro
         assertEquals(listOf("—", "—", "—"), trechos(r, Tipo.VAZIO))
         assertFalse(r.texto.lines().any { it.trim() == "-" })
-        assertEquals(listOf("Take 1", "Take 2"), trechos(r, Tipo.TAKE))
-        // o "//" não aparece
-        assertFalse(r.texto.contains("//"))
-        assertTrue(r.texto.contains("Quando você come, a insulina sobe\ne o corpo guarda energia."))
+        // o "//" fica visível no fim de cada parágrafo; nenhum rótulo "Take N"
+        assertTrue(r.texto.contains("VÍDEO\nJejum não é passar fome. //\nQuando você come, a insulina sobe\ne o corpo guarda energia. //\n"))
+        assertFalse(r.texto.contains("Take"))
     }
 
-    @Test fun espacoVisivelEntreTakes() {
-        val r = RoteiroFormato.ler("VÍDEO\nPrimeiro take //\nSegundo take //\n")
-        assertEquals("VÍDEO\nTake 1\nPrimeiro take\n\nTake 2\nSegundo take", r.texto)
+    @Test fun paragrafosComBarrasSemEspacoExtra() {
+        val r = RoteiroFormato.ler("VÍDEO\nPrimeiro take //\n\n\nSegundo take //\n")
+        assertEquals("VÍDEO\nPrimeiro take //\nSegundo take //", r.texto)
+        assertEquals(listOf("VÍDEO"), trechos(r, Tipo.SECAO))
+        assertEquals(listOf(Tipo.SECAO), r.trechos.map { it.tipo }) // nada desenhado nos parágrafos
     }
 
     @Test fun soVideoComoHoje() {
         // Adendo do Dr. Caetano: por enquanto só existe VÍDEO; as outras seções vêm só com "-".
         val r = RoteiroFormato.ler("STORY\n-\nCORTE\nPRÉ-VÍDEO\n-\nCORTE\nVÍDEO\nTexto do take. //\nCORTE\nPÓS-VÍDEO\n-")
         assertTrue(r.formatoNovo)
-        assertEquals(listOf("Take 1"), trechos(r, Tipo.TAKE))
-        assertTrue(r.texto.contains("Texto do take."))
+        assertTrue(r.texto.contains("VÍDEO\nTexto do take. //\n"))
         assertTrue(r.texto.endsWith("PÓS-VÍDEO\n—"))
     }
 
@@ -72,7 +72,7 @@ PÓS-VÍDEO
         val r = RoteiroFormato.ler(completo)
         val alvos = r.inicios.map { i -> r.texto.substring(i).lineSequence().first() }
         assertEquals(
-            listOf("STORY", RoteiroFormato.CORTE_ROTULO, "PRÉ-VÍDEO", RoteiroFormato.CORTE_ROTULO, "VÍDEO", "Take 1", "Take 2", RoteiroFormato.CORTE_ROTULO, "PÓS-VÍDEO"),
+            listOf("STORY", RoteiroFormato.CORTE_ROTULO, "PRÉ-VÍDEO", RoteiroFormato.CORTE_ROTULO, "VÍDEO", "Jejum não é passar fome. //", "Quando você come, a insulina sobe", RoteiroFormato.CORTE_ROTULO, "PÓS-VÍDEO"),
             alvos,
         )
         assertEquals(r.inicios.sorted(), r.inicios)
@@ -80,13 +80,14 @@ PÓS-VÍDEO
 
     @Test fun takesComTextoDepoisDoUltimoMarcadorEMarcadorSozinho() {
         val r = RoteiroFormato.ler("VÍDEO\nUm\n//\n\nDois //\nTrês sem marca")
-        assertEquals(listOf("Take 1", "Take 2", "Take 3"), trechos(r, Tipo.TAKE))
-        assertTrue(r.texto.contains("Take 3\nTrês sem marca"))
+        assertEquals("VÍDEO\nUm\n//\nDois //\nTrês sem marca", r.texto)
+        val alvos = r.inicios.map { i -> r.texto.substring(i).lineSequence().first() }
+        assertEquals(listOf("VÍDEO", "Um", "Dois //", "Três sem marca"), alvos)
     }
 
     @Test fun videoSemMarcadorFicaComoTexto() {
         val r = RoteiroFormato.ler("VÍDEO\nTexto corrido\nsem barras")
-        assertTrue(trechos(r, Tipo.TAKE).isEmpty())
+        assertEquals(listOf(0), r.inicios) // só o título da seção
         assertEquals("VÍDEO\nTexto corrido\nsem barras", r.texto)
     }
 
@@ -120,10 +121,13 @@ PÓS-VÍDEO
             "CORTE\nPÓS-VÍDEO\n-\n"
         val r = RoteiroFormato.ler(painel)
         assertTrue(r.formatoNovo)
-        assertEquals(listOf("Take 1", "Take 2", "Take 3"), trechos(r, Tipo.TAKE))
         assertEquals(listOf("—", "—", "—"), trechos(r, Tipo.VAZIO))
-        assertFalse(r.texto.contains("//"))
-        assertTrue(r.texto.contains("Take 3\nComece hoje: dez minutos depois do almoço já fazem diferença."))
+        assertTrue(r.texto.contains("VÍDEO\nVocê sabia que o seu coração bate cerca de cem mil vezes por dia? //\n" +
+            "Um estudo com mais de vinte mil pessoas mostrou que caminhar trinta minutos reduz o risco de infarto. //\n" +
+            "Comece hoje: dez minutos depois do almoço já fazem diferença. //\n"))
+        assertFalse(r.texto.contains("Take"))
+        // B volta ao começo de cada um dos 3 parágrafos
+        assertEquals(3, r.inicios.count { r.texto.substring(it).lineSequence().first().endsWith("//") })
     }
 
     @Test fun titulosComparadosComoNoPainel() {

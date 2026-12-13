@@ -71,11 +71,11 @@ class AppGuideTest {
 
     @Test fun painelELocais() {
         val p = section("Roteiros do Painel").items.joinToString("\n")
-        listOf("+ NOVO TEXTO", "ícone ☁", "CALIBRAR CONTROLE", "GRAVAR", "TELEPROMPTER", "EDITAR TEXTO", "APAGAR", "pede confirmação", "Meus textos", "editado no celular", "pa_", "Testar conexão", "Trocar chave", "Apagar chave", "Gerar chave",
+        listOf("+ NOVO TEXTO", "ícone ☁", "CALIBRAR CONTROLE", "GRAVAR", "TELEPROMPTER", "EDITAR TEXTO", "APAGAR", "pede confirmação", "Meus textos", "selo \"editado\"", "barra fica amarela", "só um aberto por vez", "pa_", "Testar conexão", "Trocar chave", "Apagar chave", "Gerar chave",
             "Lista única", "Jejum e insulina · Cuco", "Baixar", "\"Baixados\"", "Baixar de novo", "\"Do Painel\"",
             "Roteiro atualizado no Painel — o baixado está velho, baixe a nova versão", "Baixar nova versão", "Gravar",
-            "Notificações", "1 hora", "Remover animações", "não está mais no Painel", "Sem internet",
-            "STORY", "PRÉ-VÍDEO", "VÍDEO", "PÓS-VÍDEO", "CORTE", "//", "\"-\"", "formato antigo",
+            "Notificações", "1 hora", "Remover animações", "fora do Painel", "Sem internet",
+            "STORY", "PRÉ-VÍDEO", "VÍDEO", "PÓS-VÍDEO", "CORTE", "com o // no fim", "logo na linha de baixo", "\"-\"", "formato antigo",
             "só LÊ")
             .forEach { assertTrue(it, p.contains(it)) }
     }
@@ -89,7 +89,7 @@ class AppGuideTest {
 
     @Test fun guiaNaoFalaDoFluxoAntigoDeParceiros() {
         val t = all()
-        listOf("apelido", "Abrir projetos", "projetos em desenvolvimento", "teleprompter….txt", "Remover do celular", "não são editados", "vira o novo padrão")
+        listOf("apelido", "Abrir projetos", "projetos em desenvolvimento", "teleprompter….txt", "Remover do celular", "não são editados", "vira o novo padrão", "\"Take 1\"", "não aparece")
             .forEach { assertFalse(it, t.contains(it)) }
     }
 

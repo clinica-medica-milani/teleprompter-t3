@@ -70,6 +70,8 @@ object BibliotecaLogic {
 
     const val AVISO = "Roteiro atualizado no Painel — o baixado está velho, baixe a nova versão"
     const val FORA = "Não está mais no Painel (a cópia do celular continua)"
+    /** Versão curta do [AVISO] para a barra fechada do índice (uma linha). */
+    const val AVISO_CURTO = "Versão nova no Painel — baixe a nova versão"
 
     /** Versão diferente e conhecida dos dois lados. Versão em branco = não dá para afirmar que mudou. */
     fun versaoMudou(baixada: String, painel: String): Boolean =

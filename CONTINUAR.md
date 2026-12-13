@@ -1,13 +1,18 @@
 # CONTINUAR — Teleprompter T3 (estado em 13/12/2026)
 
 ## Onde estamos
-- **Publicada: v0.4.0** (versionCode 12) — GitHub Release "Latest", tag `v0.4.0`.
-  APK: https://github.com/drcaetanomilani/teleprompter-t3/releases/download/v0.4.0/teleprompter-t3-v0.4.0.apk (1.428.065 bytes),
-  cópia em `/workspace/teleprompter-desview/releases/` com `notes-v0.4.0.md`. Assinatura conferida (SHA-256 `8b05f947…4e4c847`).
-- **150 testes JVM, 0 falhas.**
-- Fase B (13/12/2026): contrato conferido no código publicado do Painel (PR #89): lista `{"roteiros":[…]}`, item sem
-  envelope, `id` = 24 hex (sha256 de espaço+projeto), `versao` = sha256(texto)[0..16] igual na lista e no item, 404 fora
-  da chave, 401 sem chave. Títulos comparados como o `tpTitulo` do Painel (letras e dígitos, sem acento/caixa).
+- **Publicada: v0.4.1** (versionCode 13) — GitHub Release "Latest", tag `v0.4.1`.
+  APK: https://github.com/drcaetanomilani/teleprompter-t3/releases/download/v0.4.1/teleprompter-t3-v0.4.1.apk (1.428.065 bytes;
+  mesmo tamanho da v0.4.0 por causa do preenchimento da assinatura), cópia em `/workspace/teleprompter-desview/releases/`
+  com `notes-v0.4.1.md`. Assinatura conferida (SHA-256 `8b05f947…4e4c847`). **155 testes JVM, 0 falhas.**
+- Painel (PR #89): lista `{"roteiros":[…]}`, item sem envelope, `id` = 24 hex, `versao` igual na lista e no item,
+  404 fora da chave, 401 sem chave. Títulos comparados como o `tpTitulo` do Painel (letras e dígitos, sem acento/caixa).
+
+## v0.4.1 — o que mudou
+- VÍDEO: cada parágrafo aparece com o `//` VISÍVEL no fim e o seguinte logo na linha de baixo; sem rótulo "Take N" e sem
+  linha em branco (decisão do Dr. Caetano, revertendo a escolha da v0.4.0). B continua indo ao começo do parágrafo.
+- Índice da tela principal: barras retráteis (acordeão), só uma aberta por vez (`core/Acordeao`); aberta = amarela com a
+  grade 2x2; fechada = uma linha com título · equipe + selos ("fora do Painel", "editado") e aviso piscando compacto embaixo.
 
 ## v0.4.0 — o que mudou
 - Biblioteca do Painel: lista ÚNICA (`GET teleprompter`, tolerante a `roteiros`/`itens`/array puro e campos ausentes);
@@ -17,8 +22,7 @@
   (só parado, embaixo) e nas Configurações. Roteiro removido do Painel: cópia fica, selo "não está mais no Painel".
 - Notificações: WorkManager periódico 1 h (rede) + ao abrir o app; "Roteiro atualizado: <título> · <equipe>" e
   "Roteiro novo: …" (1ª consulta só memoriza; não repete a mesma versão). POST_NOTIFICATIONS com explicação antes (1 vez).
-- Formato novo no teleprompter (`core/RoteiroFormato`): `//` NÃO aparece → vira rótulo discreto "Take N" + linha em
-  branco entre takes; B (curto) volta ao início de take/seção/corte.
+- Formato novo no teleprompter (`core/RoteiroFormato`); na v0.4.1 o `//` passou a aparecer (ver acima).
 - Adendo 2: tela principal com barra fixa de artes + cartões 2x2; configuração por roteiro (padrão x ajuste);
   EDITAR TEXTO também nas cópias do Painel (só local, selo "editado no celular"; baixar de novo substitui).
   Cópias baixadas pela v0.3.x continuam abrindo (marcadas "não está mais no Painel").

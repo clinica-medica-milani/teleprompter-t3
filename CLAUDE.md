@@ -40,7 +40,8 @@ $ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs app/build/output
 ## Arquitetura (resumo)
 - `MainActivity` — barra FIXA (ícones ☁ Painel, 🔧 Diagnóstico, "?" + artes CALIBRAR CONTROLE · + NOVO TEXTO · TELEPROMPTER
   = config PADRÃO) e lista rolável "Do Painel" (cópias baixadas) + "Meus textos" (`scripts.json`); cada cartão com grade 2x2 de
-  artes GRAVAR · TELEPROMPTER (config do roteiro) / EDITAR TEXTO · APAGAR (confirmação). Artes: `res/drawable-nodpi/btn_*.webp`
+  artes GRAVAR · TELEPROMPTER (config do roteiro) / EDITAR TEXTO · APAGAR (confirmação). Desde a v0.4.1 cada roteiro é
+  uma barra retrátil (acordeão, `core/Acordeao`): só uma aberta (amarela) mostra a grade; fechada = 1 linha + aviso. Artes: `res/drawable-nodpi/btn_*.webp`
   (originais em `/workspace/teleprompter-desview/botoes-v040/`), via `ui/ArtButton`. Consulta o Painel ao abrir (máx. 1x/2 min).
 - `PainelActivity` — chave (Testar conexão / Trocar / Apagar) + LISTA ÚNICA da biblioteca (`GET teleprompter`), linha
   "<titulo> · <espacoNome>"; em cima desatualizados (aviso piscando) e não baixados; abaixo da linha cinza "Baixados".
@@ -49,7 +50,7 @@ $ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs app/build/output
   `painel/RoteirosWorker` (WorkManager 1 h com rede + `RoteiroNotifier`, canal "roteiros_painel", sem Firebase).
 - Config por roteiro: `core/ConfigRoteiro` — padrão = chaves antigas de `t3_prefs`; ajuste = JSON por id em
   `t3_config_roteiros`. Só roteiro nunca ajustado segue o padrão; "Voltar ao padrão" nas Configurações do roteiro.
-- Formato do roteiro: `core/RoteiroFormato` (STORY/PRÉ-VÍDEO/VÍDEO/PÓS-VÍDEO, CORTE, takes `//` → rótulo "Take N", "-" → "—";
+- Formato do roteiro: `core/RoteiroFormato` (STORY/PRÉ-VÍDEO/VÍDEO/PÓS-VÍDEO, CORTE, takes `//` VISÍVEIS, um parágrafo por linha sem espaço extra (v0.4.1), "-" → "—";
   formato antigo inalterado). Usado por `PrompterView.setScript`.
 - `prompter/PrompterActivity` — Gravar e Configurações na MESMA Activity (`core/ScreenNav`); uma única `PrompterView`
   passada entre telas via `PrompterHost` (FrameLayout novo + `removeView` do pai antigo). Guia "?" como camada Compose (não `Dialog`).
