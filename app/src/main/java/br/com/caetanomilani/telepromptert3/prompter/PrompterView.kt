@@ -22,12 +22,14 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Choreographer
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import br.com.caetanomilani.telepromptert3.core.GuideDrag
 import br.com.caetanomilani.telepromptert3.core.GuideMath
 import br.com.caetanomilani.telepromptert3.core.MirrorGesture
+import br.com.caetanomilani.telepromptert3.core.OneFingerDrag
 import br.com.caetanomilani.telepromptert3.core.PinchMath
 import br.com.caetanomilani.telepromptert3.core.PlaybackLogic
 import br.com.caetanomilani.telepromptert3.core.TakeNav
@@ -61,6 +63,8 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
         fun onPinchEnd(axis: PinchMath.Axis)
         /** Gesto direcional de espelho (1 dedo, fora da linha guia): define o estado, não alterna. */
         fun onMirrorGesture(kind: MirrorGesture.Kind)
+        /** Segurou ~350 ms parado fora da guia: modo "Mover texto" (pausar o Play e mostrar o selo). */
+        fun onManualScrollStart()
     }
 
     var listener: Listener? = null
@@ -136,8 +140,9 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
     /** Pinça em andamento (2 dedos) e "gesto consumido": nada vira toque até todos os dedos saírem. */
     private var pinch: PinchMath.Session? = null
     private var gestureConsumed = false
-    /** Gesto de espelho do dedo atual (coordenadas FÍSICAS rawX/rawY). */
-    private var mirror: MirrorGesture.Tracker? = null
+    /** 1 dedo fora da guia (coordenadas FÍSICAS): arraste direto = 4 espelhos · segurar ~350 ms + arrastar = mover texto. */
+    private var oneFinger: OneFingerDrag? = null
+    private val holdRunnable = Runnable { handleDrag(oneFinger?.checkHold(SystemClock.uptimeMillis(), offsetPx, maxOffset())) }
 
     val isActive: Boolean get() = isPlaying || counting
     val progress: Float get() = SpeedMath.progress(offsetPx, maxOffset())
@@ -387,7 +392,7 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
         // Um arraste da linha guia em andamento termina (e é salvo) antes da pinça começar.
         guideDrag.finish()?.let { listener?.onGuideDragged(it) }
         gestureConsumed = true
-        mirror?.cancel() // 2º dedo: o gesto de espelho é cancelado
+        oneFinger?.cancel(); removeCallbacks(holdRunnable) // 2º dedo: espelho/mover texto param aqui (o texto fica onde está)
         pinch = PinchMath.Session(
             fontSp, marginPct, spanX(e), spanY(e),
             lockPx = PinchMath.LOCK_DP * density,
@@ -402,10 +407,24 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
         if (p.axis != PinchMath.Axis.NONE) listener?.onPinchEnd(p.axis)
     }
 
-    private fun fireMirror(k: MirrorGesture.Kind?) {
-        if (k == null || k == MirrorGesture.Kind.NONE) return
-        gestureConsumed = true // virou gesto de espelho: nunca conta como toque
-        listener?.onMirrorGesture(k)
+    private fun handleDrag(e: OneFingerDrag.Event?) {
+        when (e) {
+            null, OneFingerDrag.Event.None -> Unit
+            OneFingerDrag.Event.HoldStarted -> {
+                gestureConsumed = true
+                removeCallbacks(holdRunnable)
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) // "carregou" o dedo
+                listener?.onManualScrollStart()
+            }
+            is OneFingerDrag.Event.ScrollTo -> {
+                gestureConsumed = true
+                if (e.offset != offsetPx) { offsetPx = e.offset; invalidate() }
+            }
+            is OneFingerDrag.Event.Mirror -> {
+                gestureConsumed = true // virou gesto de espelho: nunca conta como toque
+                listener?.onMirrorGesture(e.kind)
+            }
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -418,7 +437,12 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
                 gestureConsumed = false; pinch = null
                 val onGuide = guideDrag.down(event.y, guideY(), guidePct, guideOn, height.toFloat())
                 // Espelho: medido em rawX/rawY (físico); se começou na faixa da guia, nunca dispara.
-                mirror = MirrorGesture.Tracker(event.rawX, event.rawY, MirrorGesture.THRESHOLD_DP * density, startedOnGuide = onGuide)
+                // Fora da faixa da guia: trava de eixo em rawX/rawY (vertical = rolar texto, horizontal = Espelho H).
+                removeCallbacks(holdRunnable)
+                oneFinger = if (onGuide) null else OneFingerDrag(
+                    event.rawX, event.rawY, event.eventTime, touchSlop, MirrorGesture.THRESHOLD_DP * density, mirrorV = scaleY < 0f,
+                )
+                if (oneFinger != null) postDelayed(holdRunnable, OneFingerDrag.HOLD_MS)
                 // Pede ao pai (Compose) para não roubar o gesto: arraste e pinça são desta View.
                 parent?.requestDisallowInterceptTouchEvent(true)
             }
@@ -444,7 +468,9 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
                     if (!gestureConsumed && (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop)) {
                         gestureConsumed = true // arraste comum: não vira toque
                     }
-                    fireMirror(mirror?.move(event.rawX, event.rawY))
+                    val f = oneFinger
+                    handleDrag(f?.move(event.rawX, event.rawY, event.eventTime, offsetPx, maxOffset()))
+                    if (f != null && f.mode != OneFingerDrag.Mode.PENDING) removeCallbacks(holdRunnable)
                 }
             }
             MotionEvent.ACTION_POINTER_UP -> {
@@ -452,8 +478,13 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
                 if (event.pointerCount <= 2) endPinch()
             }
             MotionEvent.ACTION_UP -> {
-                if (pinch == null && !guideDrag.isGrabbed) fireMirror(mirror?.up(event.rawX, event.rawY))
-                mirror = null
+                removeCallbacks(holdRunnable)
+                val f = oneFinger
+                if (pinch == null && !guideDrag.isGrabbed && f != null) {
+                    handleDrag(f.up(event.rawX, event.rawY, event.eventTime))
+                    if (f.suppressesTap) gestureConsumed = true // segurou e soltou: sem Play/Pausa
+                }
+                oneFinger = null
                 endPinch()
                 val dragged = guideDrag.finish()
                 if (dragged != null) listener?.onGuideDragged(dragged)
@@ -461,7 +492,7 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
                 gestureConsumed = false
             }
             MotionEvent.ACTION_CANCEL -> {
-                mirror?.cancel(); mirror = null
+                removeCallbacks(holdRunnable); oneFinger?.cancel(); oneFinger = null
                 endPinch()
                 guideDrag.finish()?.let { listener?.onGuideDragged(it) }
                 gestureConsumed = false

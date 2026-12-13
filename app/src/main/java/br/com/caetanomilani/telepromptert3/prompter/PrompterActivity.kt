@@ -438,6 +438,12 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         prompter.showHud(kind.hud)
     }
 
+    /** Segurou ~350 ms fora da guia: "Mover texto" — pausa o Play para posicionar com precisão. */
+    override fun onManualScrollStart() {
+        if (prompter.isActive) prompter.pause()
+        prompter.showHud("Mover texto")
+    }
+
     /** Soltou os dedos: grava na hora (commit síncrono) como novo padrão. */
     override fun onPinchEnd(axis: PinchMath.Axis) {
         when (axis) {
@@ -646,7 +652,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         ) {
             run {
                 Text(
-                    "Na prévia: 2 dedos na vertical = letra · 2 dedos na horizontal = margem · arraste a linha guia · deslize firme: → Espelho H normal, ← H ligado, ↓ V normal, ↑ V ligado. Tudo é salvo sozinho.",
+                    "Na prévia: 2 dedos na vertical = letra · 2 dedos na horizontal = margem · arraste a linha guia · deslize firme: → Espelho H normal, ← H ligado, ↓ V normal, ↑ V ligado · segure o dedo ~0,4 s e arraste = mover o texto. Tudo é salvo sozinho.",
                     color = Dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp)
                 )
             }
@@ -679,7 +685,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
                     BigButton(ScreenNav.bottomExitLabel(nav), Red, Modifier.weight(1f), 14) { handleExit(ScreenNav.exit(nav)) }
                 }
                 Text(
-                    "Controle: OK = Play/Pausa (3-2-1 só no início do roteiro) · ↑/↓ = velocidade (vira o novo padrão) · →/← = avançar/voltar · B curto = início do take · B segurado ou duplo = início do roteiro · Select = abrir Configurações na gravação (e voltar) · Gravar: toque = Play/Pausa, ⚙ = Configurações · Na tela do texto: arraste a linha guia; pinça vertical (2 dedos) = letra; pinça horizontal = margem; deslize firme fora da guia: → Espelho H normal, ← H ligado, ↓ V normal, ↑ V ligado.",
+                    "Controle: OK = Play/Pausa (3-2-1 só no início do roteiro) · ↑/↓ = velocidade (vira o novo padrão) · →/← = avançar/voltar · B curto = início do take · B segurado ou duplo = início do roteiro · Select = abrir Configurações na gravação (e voltar) · Gravar: toque = Play/Pausa, ⚙ = Configurações · Na tela do texto: arraste a linha guia; pinça vertical (2 dedos) = letra; pinça horizontal = margem; fora da guia, deslize firme direto: → Espelho H normal, ← H ligado, ↓ Espelho V normal, ↑ V ligado; segure o dedo parado ~0,4 s (vibra, \"Mover texto\") e arraste para levar o texto ao ponto de leitura.",
                     color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)
                 )
             }

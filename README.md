@@ -4,6 +4,13 @@ App Android de Teleprompter dedicado para o **Desview T3** (celular com tela AMO
 
 Feito sob medida para o Dr. Caetano Milani, substituindo o app oficial (com anúncios, tela que apaga e ajustes travados).
 
+## Novidades da v0.3.4 ("carregar o dedo" para mover o texto)
+
+- **Segurar ~350 ms + arrastar = mover o texto (letreiro)**, em Gravar e na prévia de Configurações: 1 dedo fora da faixa da linha guia, parado (dentro do touchSlop) por `OneFingerDrag.HOLD_MS` = 350 ms → vibração leve (`HapticFeedbackConstants.LONG_PRESS`), selo "Mover texto", tracker de espelho cancelado e Play pausado. A partir daí o texto segue fisicamente o dedo na vertical (rawY; com espelho V, `scaleY = -1`, o sentido local inverte), limitado a `0..maxOffset()`, até `ACTION_UP`. Segurar e soltar sem arrastar não dispara toque (Play/Pausa) nem espelho.
+- **Arraste direto (sem segurar) continua com os 4 espelhos direcionais idempotentes** da v0.3.1 (→ H normal, ← H ligado, ↓ V normal, ↑ V ligado; ≥ 52 dp, eixo dominante 1,5×, diagonal rejeitada).
+- Arraste que começa na faixa da guia continua movendo só a guia (5%–95%); 2º dedo cancela espelho/mover texto e vira pinça (letra/margem); toque rápido = Play/Pausa; engrenagem ⚙ e retorno ao sair das Configurações (v0.3.3) e controle Desview T3 inalterados.
+- Lógica pura em `core/OneFingerDrag.kt` (PENDING → DIRECT ou HOLD_SCROLL; o cronômetro e o movimento podem completar o "carregar", sem depender da ordem), testada em `OneFingerDragTest`.
+
 ## Novidades da v0.3.3 (toque = Play/Pausa, engrenagem e retorno ao sair das Configurações)
 
 - **Gravar: toque simples = Play/Pausa** (`onTap` → `togglePlay()`), com a mesma regra do OK do controle (3-2-1 só na saída do topo do roteiro; retomar no meio é imediato). Arraste da guia, pinça e deslize de espelho consomem o gesto e não viram toque.
