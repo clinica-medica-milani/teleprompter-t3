@@ -4,6 +4,15 @@ App Android de Teleprompter dedicado para o **Desview T3** (celular com tela AMO
 
 Feito sob medida para o Dr. Caetano Milani, substituindo o app oficial (com anúncios, tela que apaga e ajustes travados).
 
+## Novidades da v0.3.6 (parceiros pelo nome e só projetos em desenvolvimento)
+
+- Depende do Painel com o PR #88 (em produção, tag `publicado-2026-12-13l`), que acrescentou campos sem quebrar a API antiga:
+  - `GET eu` → `espacos: [{id, nome}]` (o `nome` pode faltar; `spaces` continua igual);
+  - `GET projetos?space=` → em cada projeto, `aprovado` (boolean) e `temCru` (boolean).
+- **Parceiros pelo nome** (tela Painel): `EspacoNome.label` = **apelido do usuário** > **nome real** (`espacos[].nome`, guardado nas preferências para uso sem internet) > `"Espaço N · id curto"`. Sem `espacos` (API antiga) não quebra.
+- **Só projetos em desenvolvimento** (`painel/ProjetoFiltro.kt`): aparece o projeto com `tipo` = `"video"` (ou tipo vazio) **e** `aprovado != true` **e** `temCru != true`. Campo ausente ou com tipo inesperado (API antiga) = em desenvolvimento (aparece). Lista vazia → "Nenhum projeto em desenvolvimento neste parceiro."
+- Dentro do projeto: os `teleprompter*.txt` para baixar, como antes. Cache offline intacto (o roteiro baixado fica no celular mesmo se o projeto sair da lista). Só GET, chave cifrada. Guia "?" atualizado. Testes em `ProjetoFiltroTest`.
+
 ## Novidades da v0.3.5 (Guia "?" e Configurações mais limpas)
 
 - **Botão Guia "?"** semi-esférico azul e branco (gradiente radial, brilho especular no topo, borda clara e sombra suave; ripple ao tocar), na **tela inicial** (cabeçalho, ao lado do título) e na **barra superior das Configurações**. `focusProperties { canFocus = false }`: o controle Desview T3 nunca o foca nem clica.

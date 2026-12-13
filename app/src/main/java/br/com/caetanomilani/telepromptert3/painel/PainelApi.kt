@@ -60,9 +60,16 @@ object PainelContract {
 
 // ---------------- Modelos ----------------
 
-data class PainelEu(val agente: String, val nome: String, val spaces: List<String>)
+/** [nomesEspacos]: id do espaço → nome do parceiro (Cuco, Rochinha…), quando o painel conseguiu ler (v0.3.6). */
+data class PainelEu(val agente: String, val nome: String, val spaces: List<String>, val nomesEspacos: Map<String, String> = emptyMap())
 
-data class PainelProjeto(val nome: String, val numero: String, val data: String, val tema: String, val tipo: String)
+/**
+ * [aprovado] e [temCru] vêm da lista do painel desde 13/12/2026; null = campo ausente (API antiga).
+ */
+data class PainelProjeto(
+    val nome: String, val numero: String, val data: String, val tema: String, val tipo: String,
+    val aprovado: Boolean? = null, val temCru: Boolean? = null,
+)
 
 data class PainelArquivo(
     val id: String, val nome: String, val tipo: String, val tamanho: Long,
@@ -86,15 +93,24 @@ object PainelParser {
 
     fun parseEu(body: String): PainelEu {
         val o = obj(body)
+        val nomes = LinkedHashMap<String, String>()
+        MiniJson.asList(o["espacos"]).mapNotNull { MiniJson.asObject(it) }.forEach { e ->
+            val id = MiniJson.str(e, "id").trim(); val n = MiniJson.str(e, "nome").trim()
+            if (id.isNotEmpty() && n.isNotEmpty()) nomes[id] = n
+        }
         return PainelEu(
             MiniJson.str(o, "agente"), MiniJson.str(o, "nome"),
             MiniJson.asList(o["spaces"]).mapNotNull { (it as? String)?.takeIf { s -> s.isNotBlank() } },
+            nomes,
         )
     }
 
     fun parseProjetos(body: String): List<PainelProjeto> =
         MiniJson.asList(obj(body)["projetos"]).mapNotNull { MiniJson.asObject(it) }.map { p ->
-            PainelProjeto(MiniJson.str(p, "nome"), MiniJson.str(p, "numero"), MiniJson.str(p, "data"), MiniJson.str(p, "tema"), MiniJson.str(p, "tipo"))
+            PainelProjeto(
+                MiniJson.str(p, "nome"), MiniJson.str(p, "numero"), MiniJson.str(p, "data"), MiniJson.str(p, "tema"), MiniJson.str(p, "tipo"),
+                aprovado = p["aprovado"] as? Boolean, temCru = p["temCru"] as? Boolean,
+            )
         }.filter { it.nome.isNotBlank() }
 
     fun parseProjeto(body: String): PainelProjetoDetalhe {

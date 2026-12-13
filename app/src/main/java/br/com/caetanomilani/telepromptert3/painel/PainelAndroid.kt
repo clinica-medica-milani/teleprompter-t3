@@ -111,15 +111,20 @@ class PainelPrefs(context: Context) {
     fun clearAll() { sp.edit().clear().apply() }
 
     /** "Espaço 1 · apelido" ou "Espaço 1 · 0AbC…xyz". */
-    fun label(space: String): String {
-        val i = spaces().indexOf(space)
-        val n = if (i >= 0) "Espaço " + (i + 1) else "Espaço"
-        val nick = nickname(space)
-        return if (nick.isNotBlank()) n + " · " + nick else n + " · " + shortId(space)
+    /** Nomes reais dos parceiros vindos de GET eu (espacos[].nome), guardados para uso sem internet. */
+    fun realName(space: String): String = sp.getString("name_" + space, "")!!
+    fun saveRealNames(m: Map<String, String>) {
+        val e = sp.edit()
+        sp.all.keys.filter { it.startsWith("name_") }.forEach { e.remove(it) }
+        m.forEach { (id, n) -> e.putString("name_" + id, n) }
+        e.apply()
     }
 
+    /** Apelido do usuário > nome real do painel > "Espaço N · id curto". */
+    fun label(space: String): String = EspacoNome.label(space, spaces().indexOf(space), nickname(space), realName(space))
+
     companion object {
-        fun shortId(id: String): String = if (id.length <= 10) id else id.take(6) + "…" + id.takeLast(4)
+        fun shortId(id: String): String = EspacoNome.shortId(id)
     }
 }
 

@@ -72,7 +72,8 @@ class AppGuideTest {
     @Test fun painelELocais() {
         val p = section("Roteiros do Painel").items.joinToString("\n")
         listOf("+ Novo texto", "Painel (somente leitura)", "pa_", "Testar conexão", "Gerar chave", "Baixar", "\"Do painel\"",
-            "sem internet", "Verificar atualizações", "Atualizar", "Remover do celular", "só LÊ")
+            "sem internet", "Verificar atualizações", "Atualizar", "Remover do celular", "só LÊ",
+            "projetos em desenvolvimento", "sem aprovação e sem vídeo cru", "pelo nome", "apelido tem prioridade", "continua no celular")
             .forEach { assertTrue(it, p.contains(it)) }
     }
 

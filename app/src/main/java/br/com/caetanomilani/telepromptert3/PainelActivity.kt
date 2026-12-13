@@ -58,6 +58,7 @@ import br.com.caetanomilani.telepromptert3.painel.PainelException
 import br.com.caetanomilani.telepromptert3.painel.PainelPrefs
 import br.com.caetanomilani.telepromptert3.painel.PainelProjeto
 import br.com.caetanomilani.telepromptert3.painel.PainelSync
+import br.com.caetanomilani.telepromptert3.painel.ProjetoFiltro
 import br.com.caetanomilani.telepromptert3.painel.UrlTransport
 import br.com.caetanomilani.telepromptert3.ui.Amber
 import br.com.caetanomilani.telepromptert3.ui.BigButton
@@ -176,15 +177,18 @@ class PainelActivity : ComponentActivity() {
     }
 
     private fun testConnection() = bg({ it.eu() }) { eu ->
-        pp.saveSpaces(eu.spaces); pp.saveAgentName(eu.nome.ifBlank { eu.agente })
+        pp.saveSpaces(eu.spaces); pp.saveAgentName(eu.nome.ifBlank { eu.agente }); pp.saveRealNames(eu.nomesEspacos)
         spaces.clear(); spaces.addAll(eu.spaces)
-        info("Conectado ✓ Agente: " + (eu.nome.ifBlank { eu.agente }) + " · " + eu.spaces.size + (if (eu.spaces.size == 1) " espaço" else " espaços"))
+        nickVersion++ // redesenha os nomes dos parceiros
+        info("Conectado ✓ Agente: " + (eu.nome.ifBlank { eu.agente }) + " · " + eu.spaces.size + (if (eu.spaces.size == 1) " parceiro" else " parceiros"))
     }
 
     private fun openSpace(space: String) = bg({ it.projetos(space) }) { l ->
-        projetos.clear(); projetos.addAll(l)
+        // Só projetos EM DESENVOLVIMENTO (vídeo, sem aprovação e sem vídeo cru): ver ProjetoFiltro.
+        val f = ProjetoFiltro.filtrar(l)
+        projetos.clear(); projetos.addAll(f)
         step = Step.Projects(space)
-        if (l.isEmpty()) info("Nenhum projeto neste espaço.")
+        if (f.isEmpty()) info(ProjetoFiltro.VAZIO)
     }
 
     private fun openProject(space: String, nome: String) = bg({ it.projeto(space, nome) }) { d ->
@@ -235,9 +239,9 @@ class PainelActivity : ComponentActivity() {
             var nick by remember(sp) { mutableStateOf(pp.nickname(sp)) }
             AlertDialog(
                 onDismissRequest = { nicknameFor = null },
-                title = { Text("Apelido do espaço") },
+                title = { Text("Apelido do parceiro") },
                 text = {
-                    OutlinedTextField(value = nick, onValueChange = { nick = it.take(40) }, singleLine = true, label = { Text("Ex.: Canal principal") })
+                    OutlinedTextField(value = nick, onValueChange = { nick = it.take(40) }, singleLine = true, label = { Text("Vazio = usa o nome do painel") })
                 },
                 confirmButton = { TextButton(onClick = { pp.saveNickname(sp, nick); nicknameFor = null; nickVersion++ }) { Text("Salvar") } },
                 dismissButton = { TextButton(onClick = { nicknameFor = null }) { Text("Cancelar") } },
@@ -285,7 +289,7 @@ class PainelActivity : ComponentActivity() {
                 }
             }
             if (hasKey && !editingKey) {
-                item { Section("Espaços" + if (spaces.isEmpty()) " (toque em Testar conexão)" else "") }
+                item { Section("Parceiros" + if (spaces.isEmpty()) " (toque em Testar conexão)" else "") }
                 items(spaces.filter { it.isNotBlank() }, key = { it }) { sp ->
                     Card {
                         Text(nickVersion.let { pp.label(sp) }, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -308,7 +312,8 @@ class PainelActivity : ComponentActivity() {
 
     @Composable
     private fun Projects(space: String) {
-        Section("Projetos · " + pp.label(space))
+        Section("Projetos em desenvolvimento · " + pp.label(space))
+        if (projetos.isEmpty() && !busy) Text(ProjetoFiltro.VAZIO, color = Dim, fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
         LazyColumn(Modifier.fillMaxSize()) {
             items(projetos, key = { it.nome }) { p ->
                 Card(onClick = { openProject(space, p.nome) }) {
