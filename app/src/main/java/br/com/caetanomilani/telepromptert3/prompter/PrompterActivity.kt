@@ -71,6 +71,7 @@ import br.com.caetanomilani.telepromptert3.controller.Axes
 import br.com.caetanomilani.telepromptert3.controller.BindingMap
 import br.com.caetanomilani.telepromptert3.controller.PrompterAction
 import br.com.caetanomilani.telepromptert3.core.GuideMath
+import br.com.caetanomilani.telepromptert3.core.MirrorGesture
 import br.com.caetanomilani.telepromptert3.core.PinchMath
 import br.com.caetanomilani.telepromptert3.core.SplitMath
 import br.com.caetanomilani.telepromptert3.core.PlaybackLogic
@@ -410,6 +411,14 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         prompter.showHud("Margem " + settings.marginPct + "%")
     }
 
+    /** Gesto direcional de espelho: define (não alterna), salva na hora e o selo aparece mesmo sem mudança. */
+    override fun onMirrorGesture(kind: MirrorGesture.Kind) {
+        val (h, v) = MirrorGesture.apply(kind, settings.mirrorH, settings.mirrorV)
+        prefs.saveMirrorNow(h, v) // commit síncrono
+        update { it.copy(mirrorH = h, mirrorV = v) } // os switches das Configurações acompanham
+        prompter.showHud(kind.hud)
+    }
+
     /** Soltou os dedos: grava na hora (commit síncrono) como novo padrão. */
     override fun onPinchEnd(axis: PinchMath.Axis) {
         when (axis) {
@@ -621,7 +630,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
                 }
             } else {
                 Text(
-                    "Na prévia: 2 dedos na vertical = letra · 2 dedos na horizontal = margem · arraste a linha guia. Tudo é salvo sozinho.",
+                    "Na prévia: 2 dedos na vertical = letra · 2 dedos na horizontal = margem · arraste a linha guia · deslize firme: → Espelho H normal, ← H ligado, ↓ V normal, ↑ V ligado. Tudo é salvo sozinho.",
                     color = Dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp)
                 )
             }
@@ -654,7 +663,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
                     BigButton(if (overlay) "Sair da gravação" else "Voltar à lista", Red, Modifier.weight(1f), 14) { exitScreen() }
                 }
                 Text(
-                    "Controle: OK = Play/Pausa (3-2-1 só no início do roteiro) · ↑/↓ = velocidade (vira o novo padrão) · →/← = avançar/voltar · B curto = início do take · B segurado ou duplo = início do roteiro · Select = abrir/fechar Configurações na gravação · Na tela do texto: arraste a linha guia; pinça vertical (2 dedos) = letra; pinça horizontal = margem.",
+                    "Controle: OK = Play/Pausa (3-2-1 só no início do roteiro) · ↑/↓ = velocidade (vira o novo padrão) · →/← = avançar/voltar · B curto = início do take · B segurado ou duplo = início do roteiro · Select = abrir/fechar Configurações na gravação · Na tela do texto: arraste a linha guia; pinça vertical (2 dedos) = letra; pinça horizontal = margem; deslize firme fora da guia: → Espelho H normal, ← H ligado, ↓ V normal, ↑ V ligado.",
                     color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)
                 )
             }

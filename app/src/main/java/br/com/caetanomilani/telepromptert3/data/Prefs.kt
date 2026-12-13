@@ -88,6 +88,9 @@ class Prefs(context: Context) {
     fun saveFontNow(sp: Int) { this.sp.edit().putInt("fontSp", sp.coerceIn(24, 96)).commit() }
     fun saveMarginNow(pct: Int) { sp.edit().putInt("marginPct", pct.coerceIn(0, 35)).commit() }
 
+    /** Gesto de espelho: gravado na hora (commit síncrono) como novo padrão. */
+    fun saveMirrorNow(h: Boolean, v: Boolean) { sp.edit().putBoolean("mirrorH", h).putBoolean("mirrorV", v).commit() }
+
     /** Altura da prévia ao vivo na tela de Configurações (30–70%, padrão 60%). */
     fun loadPreviewSplit(): Int = SplitMath.clampPct(sp.getInt("previewSplitPct", SplitMath.DEFAULT_PCT))
     fun savePreviewSplitNow(pct: Int) { sp.edit().putInt("previewSplitPct", SplitMath.clampPct(pct)).commit() }

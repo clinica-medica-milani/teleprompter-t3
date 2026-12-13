@@ -4,6 +4,23 @@ App Android de Teleprompter dedicado para o **Desview T3** (celular com tela AMO
 
 Feito sob medida para o Dr. Caetano Milani, substituindo o app oficial (com anúncios, tela que apaga e ajustes travados).
 
+## Novidades da v0.3.1 (espelho por gesto direcional)
+
+- **Gesto direcional IDEMPOTENTE** (não é alternância) para **Espelho H** e **Espelho V**, em **Gravar** e na **prévia** de Configurações:
+
+| Deslize (1 dedo, coordenadas físicas da tela) | Resultado |
+|---|---|
+| esquerda → direita (ΔrawX > 0) | Espelho H **desligado** ("Espelho H: Normal") |
+| direita → esquerda (ΔrawX < 0) | Espelho H **ligado** ("Espelho H: Ligado") |
+| cima → baixo (ΔrawY > 0) | Espelho V **desligado** ("Espelho V: Normal") |
+| baixo → cima (ΔrawY < 0) | Espelho V **ligado** ("Espelho V: Ligado") |
+
+- Repetir o mesmo sentido mantém o estado; só muda no sentido contrário. Medido **só** em `MotionEvent.rawX/rawY` (as coordenadas locais invertem com `scaleX/scaleY = -1`).
+- Deslocamento firme (≥ 52 dp) e eixo dominante (|Δ| > 1,5 × o outro eixo); diagonal rejeitada; dispara uma vez por gesto (ao cruzar o limiar ou ao soltar). Selo de ~1 s no canto (espelhado com o texto), mostrado mesmo se o estado já era aquele.
+- Salvo na hora em Prefs (`commit`) e sincronizado com os switches de Espelho H/V (e vice-versa).
+- **Convivência:** arraste que começa na faixa da linha guia (±32 dp) move a linha guia e nunca aciona espelho; um 2º dedo cancela o gesto de espelho e vira pinça (letra/margem, inalterada); arraste que virou espelho não conta como toque (não abre o painel em Gravar nem dá Play na prévia); divisória de Configurações (Compose, fora da View) e controle Desview T3 inalterados.
+- Lógica pura em `core/MirrorGesture.kt`, testada em `MirrorGestureTest.kt`.
+
 ## Novidades da v0.3.0 (gestos diretos, Configurações compactas e Fase 3: painel somente leitura)
 
 - **Gestos direto na tela** (em **Gravar** e na **prévia** de Configurações; salvos na hora como padrão, com selo de ~1 s no canto, espelhado com o texto):
