@@ -4,9 +4,13 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.text.Layout
@@ -22,6 +26,7 @@ import android.view.MotionEvent
 import android.view.View
 import br.com.caetanomilani.telepromptert3.core.SpeedMath
 import br.com.caetanomilani.telepromptert3.core.TakeParser
+import br.com.caetanomilani.telepromptert3.core.ZoneBrightness
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -61,6 +66,12 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
         color = 0xFFEDEDED.toInt(); textAlign = Paint.Align.CENTER; textSize = 18f * density; typeface = Typeface.DEFAULT_BOLD
     }
     private val progressPaint = Paint().apply { color = 0x40FFFFFF }
+    /** Máscara de brilho por faixa (em coordenadas de TELA, fixa na linha guia). Recriada só quando mudam altura/guia/letra/brilhos. */
+    private val zoneMaskPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+    private var zoneKey = ""
+    private var zoneActive = ZoneBrightness.ACTIVE_DEFAULT
+    private var zoneUpcoming = ZoneBrightness.UPCOMING_DEFAULT
+    private var zoneRead = ZoneBrightness.READ_DEFAULT
     private val markerPath = Path()
     private val hudRect = RectF()
 
@@ -85,7 +96,7 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
     val isActive: Boolean get() = isPlaying || counting
     val progress: Float get() = SpeedMath.progress(offsetPx, maxOffset())
 
-    init { isClickable = true; setBackgroundColor(Color.BLACK) }
+    init { isClickable = true; setBackgroundColor(Color.BLACK); keepScreenOn = true }
 
     // ---------------- Configuração ----------------
 
@@ -105,6 +116,25 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
     fun setMarginPct(p: Int) { if (p != marginPct) { marginPct = p; rebuild(true) } }
     fun setGuide(on: Boolean, pct: Int) { guideOn = on; guidePct = pct; invalidate() }
     fun setSpeedLevel(level: Int) { speedLevel = level }
+    fun setZones(active: Int, upcoming: Int, read: Int) {
+        if (active != zoneActive || upcoming != zoneUpcoming || read != zoneRead) {
+            zoneActive = active; zoneUpcoming = upcoming; zoneRead = read; invalidate()
+        }
+    }
+    val speed: Int get() = speedLevel
+
+    private fun lineHeightPx(): Float = textPaint.fontSpacing * 1.18f
+
+    /** Atualiza o shader da máscara apenas quando algo relevante mudou (nunca por quadro de rolagem). */
+    private fun ensureZoneShader(gy: Float) {
+        val lh = lineHeightPx()
+        val key = "" + height + "|" + gy + "|" + lh + "|" + zoneActive + "|" + zoneUpcoming + "|" + zoneRead
+        if (key == zoneKey) return
+        zoneKey = key
+        val (pos, alphas) = ZoneBrightness.gradientStops(height.toFloat(), gy, lh, zoneActive, zoneUpcoming, zoneRead)
+        val colors = IntArray(alphas.size) { Color.argb(alphas[it], 255, 255, 255) }
+        zoneMaskPaint.shader = LinearGradient(0f, 0f, 0f, height.toFloat(), colors, pos, Shader.TileMode.CLAMP)
+    }
 
     private fun marginPx(): Float = width * marginPct / 100f
     private fun guideY(): Float = height * guidePct / 100f
@@ -207,10 +237,19 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
         canvas.drawColor(Color.BLACK)
         val gy = guideY()
         layout?.let {
+            val zoned = !ZoneBrightness.isNeutral(zoneActive, zoneUpcoming, zoneRead) && height > 0
+            val layer = if (zoned) canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null) else -1
             canvas.save()
             canvas.translate(marginPx(), gy - offsetPx)
             it.draw(canvas)
             canvas.restore()
+            if (zoned) {
+                // Máscara desenhada DEPOIS de desfazer o translate: fica presa à tela/linha guia, não ao texto.
+                // O espelho H/V é aplicado na View inteira (scaleX/scaleY), então a faixa e a guia viram juntas.
+                ensureZoneShader(gy)
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), zoneMaskPaint)
+                canvas.restoreToCount(layer)
+            }
         }
         if (guideOn) {
             canvas.drawLine(0f, gy, width.toFloat(), gy, guidePaint)

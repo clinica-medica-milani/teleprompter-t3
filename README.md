@@ -4,7 +4,14 @@ App Android de Teleprompter dedicado para o **Desview T3** (celular com tela AMO
 
 Feito sob medida para o Dr. Caetano Milani, substituindo o app oficial (com anúncios, tela que apaga e ajustes travados).
 
-## Situação atual — Fase 2 (v0.2.0): Teleprompter offline + calibração do controle
+## Novidades da v0.2.1 (ajustes pedidos após o teste da v0.2.0 no T3)
+
+- **4 botões por roteiro na lista:** **Gravar** (tela limpa: só texto, linha guia e um botão discreto "Sair"; tocar na tela = Play/Pausa; `Select` mostra só um aviso rápido de status), **Configurações** (ajustes + prévia ao vivo com botão de testar), **Editar** e **Excluir** (com confirmação).
+- **Velocidade do controle vira o padrão:** acelerar/desacelerar pelo controle grava a velocidade na hora (`commit` síncrono) para os próximos vídeos.
+- **Brilho por faixa em relação à linha guia:** linha de leitura (padrão 100%, 40–100%), texto ainda não lido (55%, 15–100%) e já lido (30%, 10–100%), com transição suave. Máscara em coordenadas de tela (fixa na guia), recriada só quando mudam altura/guia/letra/brilhos — sem custo por quadro de rolagem; funciona com espelho H/V.
+- **Tela nunca apaga em Gravar/Configurações:** `FLAG_KEEP_SCREEN_ON` reaplicado ao entrar e em `onResume`, `keepScreenOn` na View de leitura e na raiz, brilho fixo reaplicado em `onResume`; a flag só sai no botão "Sair".
+
+## Situação — Fase 2 (v0.2.0): Teleprompter offline + calibração do controle
 
 - **Biblioteca de textos avulsos (offline):** criar, editar, excluir e gravar. Os textos ficam só no celular (arquivo JSON privado do app, sem backup em nuvem). No primeiro uso aparece o roteiro de exemplo *Teste Desview T3 — Exemplo* (TAKE 1, 2 e 3).
 - **Tela de gravação:** fundo preto puro, texto branco, tela cheia, tela sempre acesa, rolagem lisa a 120 Hz (mesma velocidade em 60 Hz), linhas TAKE/CENA/CORTE/BLOCO destacadas em amarelo suave.
@@ -20,7 +27,7 @@ Feito sob medida para o Dr. Caetano Milani, substituindo o app oficial (com anú
 | Avançar texto (~120 dp) | Joystick **→** (`AXIS_HAT_X +1`) |
 | Voltar texto (~120 dp) | Joystick **←** (`AXIS_HAT_X -1`) |
 | Voltar ao início | **B** (`BUTTON_B` 97/305) |
-| Mostrar / ocultar ajustes | **Select** (`BUTTON_SELECT` 109/314) |
+| Aviso rápido de status (v0.2.1) | **Select** (`BUTTON_SELECT` 109/314) |
 
 - **Calibrar controle:** toque numa ação e aperte o botão ou mova o joystick; evita duplicidade e tem "Restaurar padrão Desview T3".
 - **Diagnóstico** (da v0.1.0) continua disponível como ferramenta auxiliar.

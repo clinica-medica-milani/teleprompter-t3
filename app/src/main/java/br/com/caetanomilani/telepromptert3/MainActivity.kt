@@ -101,8 +101,12 @@ class MainActivity : ComponentActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    private fun record(s: Script) {
-        startActivity(Intent(this, PrompterActivity::class.java).putExtra(PrompterActivity.EXTRA_SCRIPT_ID, s.id))
+    private fun open(s: Script, mode: String) {
+        startActivity(
+            Intent(this, PrompterActivity::class.java)
+                .putExtra(PrompterActivity.EXTRA_SCRIPT_ID, s.id)
+                .putExtra(PrompterActivity.EXTRA_MODE, mode)
+        )
     }
 
     @Composable
@@ -131,9 +135,12 @@ class MainActivity : ComponentActivity() {
                         Text(s.body.replace('\n', ' ').take(140), color = Dim, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text("Atualizado em " + dateFmt.format(Date(s.updatedAt)), color = Color(0xFF808080), fontSize = 12.sp)
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            BigButton("▶ Gravar", Green, Modifier.weight(1.4f), 17) { record(s) }
-                            BigButton("Editar", Gray, Modifier.weight(1f), 15) { editing = Editing(s.id, s.title, s.body) }
-                            BigButton("Excluir", Red, Modifier.weight(1f), 15) { deleting = s }
+                            BigButton("▶ Gravar", Green, Modifier.weight(1f), 17) { open(s, PrompterActivity.MODE_RECORD) }
+                            BigButton("⚙ Configurações", Blue, Modifier.weight(1f), 15) { open(s, PrompterActivity.MODE_SETTINGS) }
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BigButton("✎ Editar", Gray, Modifier.weight(1f), 15) { editing = Editing(s.id, s.title, s.body) }
+                            BigButton("🗑 Excluir", Red, Modifier.weight(1f), 15) { deleting = s }
                         }
                     }
                 }
