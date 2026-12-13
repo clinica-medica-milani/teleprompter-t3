@@ -1,6 +1,5 @@
 package br.com.caetanomilani.telepromptert3
 
-import android.content.Intent
 import android.graphics.Color as AColor
 import android.os.Bundle
 import android.view.InputDevice
@@ -16,7 +15,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,7 +46,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.caetanomilani.telepromptert3.painel.BibliotecaLogic
@@ -62,14 +59,18 @@ import br.com.caetanomilani.telepromptert3.painel.PainelPrefs
 import br.com.caetanomilani.telepromptert3.painel.PainelSync
 import br.com.caetanomilani.telepromptert3.ui.Amber
 import br.com.caetanomilani.telepromptert3.ui.BigButton
-import br.com.caetanomilani.telepromptert3.ui.Blue
 import br.com.caetanomilani.telepromptert3.ui.Dim
 import br.com.caetanomilani.telepromptert3.ui.Gray
 import br.com.caetanomilani.telepromptert3.ui.Green
-import br.com.caetanomilani.telepromptert3.ui.Red
 import br.com.caetanomilani.telepromptert3.ui.T3Theme
 import br.com.caetanomilani.telepromptert3.ui.UpdateWarning
-import br.com.caetanomilani.telepromptert3.prompter.PrompterActivity
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -92,6 +93,8 @@ class PainelActivity : ComponentActivity() {
     private var message by mutableStateOf("")
     private var messageIsError by mutableStateOf(false)
     private var confirmDelete by mutableStateOf(false)
+    /** Menu da engrenagem ⚙ (Testar conexão / Trocar chave / Apagar chave). */
+    private var menuOpen by mutableStateOf(false)
     /** Última lista do Painel (null = nunca consultada / sem chave). */
     private var remotos: List<RoteiroResumo>? = null
     private var lista by mutableStateOf(BibliotecaLogic.Lista(emptyList(), emptyList()))
@@ -196,27 +199,37 @@ class PainelActivity : ComponentActivity() {
         }
     }
 
-    private fun gravar(l: BibliotecaLogic.Linha) {
-        val c = l.local ?: return
-        startActivity(Intent(this, PrompterActivity::class.java)
-            .putExtra(PrompterActivity.EXTRA_SCRIPT_ID, c.scriptId)
-            .putExtra(PrompterActivity.EXTRA_MODE, PrompterActivity.MODE_RECORD))
-    }
-
     // ---------------- Tela ----------------
 
+    /**
+     * v0.4.2: tela ENXUTA, só para ver a relação e baixar. Barra: Voltar · título · ⟳ (atualizar lista) · ⚙ (menu com
+     * Testar conexão / Trocar chave / Apagar chave). Cada roteiro = uma linha (nome inteiro · equipe) + ícone ⬇.
+     * Sem chave salva (ou "Trocar chave"), o campo da chave aparece direto no topo.
+     */
     @Composable
     private fun Screen() {
         BackHandler { finish() }
-        Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing).padding(14.dp)) {
+        Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { finish() }) { Text("‹ Voltar", color = Amber, fontSize = 16.sp) }
-                Text("Roteiros do Painel", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
-                if (busy) CircularProgressIndicator(Modifier.padding(start = 8.dp).height(22.dp), strokeWidth = 2.dp)
+                TextButton(onClick = { finish() }) { Text("‹ Voltar", color = Amber, fontSize = 15.sp) }
+                Text("Roteiros do Painel", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
+                if (busy) CircularProgressIndicator(Modifier.padding(horizontal = 6.dp).size(20.dp), strokeWidth = 2.dp)
+                if (hasKey) {
+                    TinyIcon("⟳", "Atualizar a lista") { refresh(quiet = false) }
+                    Box {
+                        TinyIcon("⚙", "Chave do Painel: testar, trocar ou apagar") { menuOpen = true }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(text = { Text("Chave salva: " + maskedKey, color = Dim, fontSize = 13.sp) }, onClick = {}, enabled = false)
+                            DropdownMenuItem(text = { Text("Testar conexão") }, onClick = { menuOpen = false; refresh(quiet = false) })
+                            DropdownMenuItem(text = { Text("Trocar chave") }, onClick = { menuOpen = false; editingKey = true; message = "" })
+                            DropdownMenuItem(text = { Text("Apagar chave", color = Color(0xFFFF8A80)) }, onClick = { menuOpen = false; confirmDelete = true })
+                        }
+                    }
+                }
             }
             if (message.isNotBlank()) {
-                Text(message, color = if (messageIsError) Color(0xFFFF8A80) else Color(0xFFA5D6A7), fontSize = 14.sp,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).background(Color(0xFF1A1A1A), RoundedCornerShape(10.dp)).padding(10.dp))
+                Text(message, color = if (messageIsError) Color(0xFFFF8A80) else Color(0xFFA5D6A7), fontSize = 13.sp,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Color(0xFF1A1A1A), RoundedCornerShape(10.dp)).padding(8.dp))
             }
             Home()
         }
@@ -232,111 +245,110 @@ class PainelActivity : ComponentActivity() {
         )
     }
 
+    /** Ícone pequeno da barra (área de toque de 48 dp). */
+    @Composable
+    private fun TinyIcon(symbol: String, description: String, onClick: () -> Unit) {
+        Box(
+            Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
+                .clickable(role = Role.Button, onClickLabel = description) { onClick() }
+                .semantics { contentDescription = description },
+            contentAlignment = Alignment.Center,
+        ) { Text(symbol, color = Color.White, fontSize = 22.sp) }
+    }
+
     @Composable
     private fun Home() {
         LazyColumn(Modifier.fillMaxSize()) {
-            item(key = "chave") {
-                Card {
-                    Text("Chave do agente", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    if (!hasKey || editingKey) {
-                        var raw by remember { mutableStateOf("") }
-                        Text("Cole a chave somente-leitura do agente (começa com pa_). Ela fica cifrada neste celular e nunca é mostrada inteira.", color = Dim, fontSize = 13.sp)
-                        OutlinedTextField(
-                            value = raw, onValueChange = { raw = it }, singleLine = true,
-                            label = { Text("Chave pa_…") }, visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                            textStyle = TextStyle(fontSize = 16.sp, color = Color.White), modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                        )
-                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (editingKey) BigButton("Cancelar", Gray, Modifier.weight(1f), 15) { editingKey = false; message = "" }
-                            BigButton("Salvar e testar", Green, Modifier.weight(1f), 15) { if (saveKey(raw)) raw = "" }
-                        }
-                        Text("Onde obter: no painel, Configurações → Agente IA → no agente do teleprompter, toque em \"Gerar chave\", copie a chave pa_… (ela aparece uma vez só) e cole aqui.", color = Amber, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
-                    } else {
-                        Text("Chave salva: " + maskedKey, color = Dim, fontSize = 14.sp)
-                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            BigButton("Testar conexão", Blue, Modifier.weight(1.2f), 14) { refresh(quiet = false) }
-                            BigButton("Trocar chave", Gray, Modifier.weight(1f), 14) { editingKey = true; message = "" }
-                            BigButton("Apagar chave", Red, Modifier.weight(1f), 14) { confirmDelete = true }
-                        }
-                    }
-                }
-            }
+            if (!hasKey || editingKey) item(key = "chave") { KeyCard() }
             val l = lista
             if (hasKey && !editingKey) {
-                item(key = "hdr_lista") {
-                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Para baixar", color = Amber, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f).semantics { heading() })
-                        BigButton(if (busy) "Consultando…" else "Atualizar lista", Blue, Modifier, 14) { refresh(quiet = false) }
-                    }
-                }
                 if (l.topo.isEmpty()) item(key = "vazio_topo") {
                     Text(
-                        if (remotos == null) "Toque em \"Atualizar lista\" para ver os roteiros do Painel."
-                        else "Nada novo para baixar. Os roteiros que você já baixou estão em \"Baixados\".",
-                        color = Dim, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp),
+                        if (remotos == null) "Toque em ⟳ para ver os roteiros do Painel."
+                        else "Nada novo para baixar.",
+                        color = Dim, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp),
                     )
                 }
+                items(l.topo, key = { "t_" + it.id }) { r -> Linha(r, baixado = false) }
             }
-            items(if (hasKey && !editingKey) l.topo else emptyList(), key = { "t_" + it.id }) { r -> TopRow(r) }
             if (l.baixados.isNotEmpty() && !editingKey) {
                 item(key = "hdr_baixados") { BaixadosDivider() }
-                items(l.baixados, key = { "b_" + it.id }) { r -> BaixadoRow(r) }
+                items(l.baixados, key = { "b_" + it.id }) { r -> Linha(r, baixado = true) }
             }
             item(key = "rodape") {
                 Text(
-                    "Somente leitura: o app só consulta e baixa (GET). Nada é alterado no painel. Roteiro aprovado ou apagado no Painel sai da lista, mas a cópia baixada continua no celular.",
-                    color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp)
+                    "Somente leitura: o app só consulta e baixa. Para gravar, use a tela inicial. Roteiro aprovado ou apagado no Painel sai desta lista, mas a cópia baixada continua no celular.",
+                    color = Color(0xFF707070), fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp)
                 )
             }
+        }
+    }
+
+    /** Campo da chave: aparece direto quando não há chave salva, ou em "Trocar chave". */
+    @Composable
+    private fun KeyCard() {
+        Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(Color(0xFF141414), RoundedCornerShape(14.dp)).padding(14.dp)) {
+            var raw by remember { mutableStateOf("") }
+            Text("Chave do agente", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Cole a chave somente-leitura do agente (começa com pa_). Ela fica cifrada neste celular e nunca é mostrada inteira.", color = Dim, fontSize = 13.sp)
+            OutlinedTextField(
+                value = raw, onValueChange = { raw = it }, singleLine = true,
+                label = { Text("Chave pa_…") }, visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                textStyle = TextStyle(fontSize = 16.sp, color = Color.White), modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (editingKey) BigButton("Cancelar", Gray, Modifier.weight(1f), 15) { editingKey = false; message = "" }
+                BigButton("Salvar e testar", Green, Modifier.weight(1f), 15) { if (saveKey(raw)) raw = "" }
+            }
+            Text("Onde obter: no painel, Configurações → Agente IA → no agente do teleprompter, toque em \"Gerar chave\", copie a chave pa_… (ela aparece uma vez só) e cole aqui.", color = Amber, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
         }
     }
 
     /** Linha cinza com o título "Baixados". */
     @Composable
     private fun BaixadosDivider() {
-        Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).height(1.dp).background(Color(0xFF555555)))
-            Text("Baixados", color = Color(0xFF9E9E9E), fontSize = 15.sp, fontWeight = FontWeight.Bold,
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).height(1.dp).background(Color(0xFF444444)))
+            Text("Baixados", color = Color(0xFF8A8A8A), fontSize = 13.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 10.dp).semantics { heading() })
-            Box(Modifier.weight(1f).height(1.dp).background(Color(0xFF555555)))
+            Box(Modifier.weight(1f).height(1.dp).background(Color(0xFF444444)))
         }
     }
 
-    /** Em cima: não baixado (Baixar) ou desatualizado (aviso piscando + Baixar nova versão). */
+    /**
+     * Um roteiro = uma linha: nome inteiro · equipe (quebra em mais linhas se precisar) + ícone ⬇.
+     * Em cima (a baixar): texto branco. Em Baixados: cinza e menor. Versão nova: aviso piscando compacto embaixo.
+     * Fora do Painel: sem ⬇ (não dá para baixar de novo), com a nota "fora do Painel".
+     */
     @Composable
-    private fun TopRow(r: BibliotecaLogic.Linha) {
+    private fun Linha(r: BibliotecaLogic.Linha, baixado: Boolean) {
         val velho = r.estado == BibliotecaLogic.Estado.DESATUALIZADO
-        Card {
-            Text(r.texto, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            if (velho) UpdateWarning(Modifier.padding(top = 6.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BigButton(if (velho) "⬇ Baixar nova versão" else "⬇ Baixar", Green, Modifier.weight(1.4f), 15) { download(r) }
-                if (velho) BigButton("▶ Gravar a velha", Gray, Modifier.weight(1f), 13) { gravar(r) }
-            }
-        }
-    }
-
-    /** Baixados (em dia ou que saíram do Painel): Gravar e Baixar de novo. */
-    @Composable
-    private fun BaixadoRow(r: BibliotecaLogic.Linha) {
         val fora = r.estado == BibliotecaLogic.Estado.FORA_DO_PAINEL
-        Card {
-            Text(r.texto, color = Color(0xFFD0D0D0), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            if (fora) Text(BibliotecaLogic.FORA, color = Color(0xFF9E9E9E), fontSize = 12.sp)
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BigButton("▶ Gravar", Green, Modifier.weight(1f), 15) { gravar(r) }
-                if (!fora && hasKey) BigButton("Baixar de novo", Gray, Modifier.weight(1f), 14) { download(r) }
+        Column(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    r.texto + if (fora) "  · fora do Painel" else "",
+                    color = if (baixado) Color(0xFF8A8A8A) else Color.White,
+                    fontSize = if (baixado) 13.sp else 15.sp,
+                    fontWeight = if (baixado) FontWeight.Normal else FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f).padding(vertical = 4.dp),
+                )
+                if (!fora) TinyIconColor("⬇", if (baixado) Color(0xFF8A8A8A) else Color(0xFF80D8FF),
+                    (if (velho) "Baixar a nova versão de " else if (baixado) "Baixar de novo " else "Baixar ") + r.texto) { download(r) }
             }
+            if (velho) UpdateWarning(Modifier.padding(bottom = 4.dp), text = BibliotecaLogic.AVISO_CURTO, fontSize = 12, compact = true)
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF1E1E1E)))
         }
     }
 
     @Composable
-    private fun Card(onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
-        var m = Modifier.fillMaxWidth().padding(vertical = 5.dp).background(Color(0xFF141414), RoundedCornerShape(14.dp))
-        if (onClick != null) m = m.clickable { onClick() }
-        Column(m.padding(14.dp)) { content() }
-        Spacer(Modifier.height(0.dp))
+    private fun TinyIconColor(symbol: String, color: Color, description: String, onClick: () -> Unit) {
+        Box(
+            Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
+                .clickable(role = Role.Button, onClickLabel = description) { onClick() }
+                .semantics { contentDescription = description },
+            contentAlignment = Alignment.Center,
+        ) { Text(symbol, color = color, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
     }
 }

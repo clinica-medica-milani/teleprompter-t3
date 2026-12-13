@@ -41,10 +41,12 @@ $ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs app/build/output
 - `MainActivity` — barra FIXA (ícones ☁ Painel, 🔧 Diagnóstico, "?" + artes CALIBRAR CONTROLE · + NOVO TEXTO · TELEPROMPTER
   = config PADRÃO) e lista rolável "Do Painel" (cópias baixadas) + "Meus textos" (`scripts.json`); cada cartão com grade 2x2 de
   artes GRAVAR · TELEPROMPTER (config do roteiro) / EDITAR TEXTO · APAGAR (confirmação). Desde a v0.4.1 cada roteiro é
-  uma barra retrátil (acordeão, `core/Acordeao`): só uma aberta (amarela) mostra a grade; fechada = 1 linha + aviso. Artes: `res/drawable-nodpi/btn_*.webp`
+  uma barra retrátil (acordeão, `core/Acordeao`): só uma aberta (amarela) mostra a grade; fechada = nome inteiro · equipe + aviso.
+  v0.4.2: "Já gravei" → seção cinza "Gravados" no fim (`core/Indice`, prefs `t3_gravados`); abrir rola até caber. Artes: `res/drawable-nodpi/btn_*.webp`
   (originais em `/workspace/teleprompter-desview/botoes-v040/`), via `ui/ArtButton`. Consulta o Painel ao abrir (máx. 1x/2 min).
-- `PainelActivity` — chave (Testar conexão / Trocar / Apagar) + LISTA ÚNICA da biblioteca (`GET teleprompter`), linha
-  "<titulo> · <espacoNome>"; em cima desatualizados (aviso piscando) e não baixados; abaixo da linha cinza "Baixados".
+- `PainelActivity` — só a relação: LISTA ÚNICA da biblioteca (`GET teleprompter`), linha "<titulo> · <espacoNome>" + ícone ⬇;
+  em cima desatualizados (aviso) e não baixados; abaixo da linha cinza "Baixados" (cinza, menor). Engrenagem ⚙ = menu
+  Testar conexão / Trocar chave / Apagar chave; ⟳ atualiza; sem chave, o campo aparece direto. Sem botão Gravar.
 - Painel v0.4.0: `painel/PainelApi` (`roteiros()`, `roteiro(id)`), `painel/PainelCache` (`CachedScript` com `versao`,
   `versaoPainel`, `noPainel`, `editado`; `BibliotecaLogic` = estados/lista/avisos puros; `PainelSync.consultar/download`),
   `painel/RoteirosWorker` (WorkManager 1 h com rede + `RoteiroNotifier`, canal "roteiros_painel", sem Firebase).

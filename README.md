@@ -4,6 +4,13 @@ App Android de Teleprompter dedicado para o **Desview T3** (celular com tela AMO
 
 Feito sob medida para o Dr. Caetano Milani, substituindo o app oficial (com anúncios, tela que apaga e ajustes travados).
 
+## Novidades da v0.4.2 (Já gravei, nome inteiro, rolagem até o roteiro aberto e tela do Painel enxuta)
+
+- **Tela principal:** barra com o nome inteiro (sem reticências) · equipe; ao abrir, a lista rola até o roteiro caber inteiro (`BringIntoViewRequester`); em paisagem a barra superior virou uma linha só e a grade do roteiro aberto tem 240 dp.
+- **Já gravei / Gravados:** botão de texto abaixo da grade 2x2; seção cinza "Gravados" no fim (mais recente primeiro), com "Voltar para a lista". Estado em `SharedPreferences` `t3_gravados` (id → quando); lógica pura em `core/Indice` (`IndiceTest`). Gravado com versão nova no Painel **continua em Gravados**, com o aviso piscando.
+- **Tela do Painel:** letra menor, uma linha por roteiro (nome inteiro · equipe) + ícone ⬇ (baixar / baixar de novo / nova versão); Baixados em cinza e menores; sem Gravar. Engrenagem ⚙ com menu Testar conexão / Trocar chave / Apagar chave (confirmação); ⟳ atualiza; sem chave, o campo aparece direto.
+- Guia "?" atualizado. 159 testes JVM.
+
 ## Novidades da v0.4.1 (// visível nos takes e índice com barras retráteis)
 
 - **Texto rolando** (`core/RoteiroFormato`): no VÍDEO cada parágrafo sai como escrito, com o `//` visível no fim, e o seguinte começa na linha de baixo (sem linha em branco). Removidos o rótulo "Take N" (`rotuloTake`, `Tipo.TAKE` e o span em `PrompterView`). O começo de cada parágrafo continua em `inicios` (botão B / `TakeNav`). Títulos, CORTE, "-" e formato antigo iguais.

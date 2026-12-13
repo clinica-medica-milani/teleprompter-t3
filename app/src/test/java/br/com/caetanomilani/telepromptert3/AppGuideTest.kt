@@ -72,7 +72,7 @@ class AppGuideTest {
     @Test fun painelELocais() {
         val p = section("Roteiros do Painel").items.joinToString("\n")
         listOf("+ NOVO TEXTO", "ícone ☁", "CALIBRAR CONTROLE", "GRAVAR", "TELEPROMPTER", "EDITAR TEXTO", "APAGAR", "pede confirmação", "Meus textos", "selo \"editado\"", "barra fica amarela", "só um aberto por vez", "pa_", "Testar conexão", "Trocar chave", "Apagar chave", "Gerar chave",
-            "Lista única", "Jejum e insulina · Cuco", "Baixar", "\"Baixados\"", "Baixar de novo", "\"Do Painel\"",
+            "Lista única", "Jejum e insulina · Cuco", "ícone ⬇", "\"Baixados\"", "baixa de novo", "engrenagem ⚙", "Já gravei", "\"Gravados\"", "Voltar para a lista", "nome inteiro", "rola sozinha", "\"Do Painel\"",
             "Roteiro atualizado no Painel — o baixado está velho, baixe a nova versão", "Baixar nova versão", "Gravar",
             "Notificações", "1 hora", "Remover animações", "fora do Painel", "Sem internet",
             "STORY", "PRÉ-VÍDEO", "VÍDEO", "PÓS-VÍDEO", "CORTE", "com o // no fim", "logo na linha de baixo", "\"-\"", "formato antigo",

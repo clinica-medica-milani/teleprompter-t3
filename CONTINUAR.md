@@ -1,12 +1,19 @@
 # CONTINUAR — Teleprompter T3 (estado em 13/12/2026)
 
 ## Onde estamos
-- **Publicada: v0.4.1** (versionCode 13) — GitHub Release "Latest", tag `v0.4.1`.
-  APK: https://github.com/drcaetanomilani/teleprompter-t3/releases/download/v0.4.1/teleprompter-t3-v0.4.1.apk (1.428.065 bytes;
-  mesmo tamanho da v0.4.0 por causa do preenchimento da assinatura), cópia em `/workspace/teleprompter-desview/releases/`
-  com `notes-v0.4.1.md`. Assinatura conferida (SHA-256 `8b05f947…4e4c847`). **155 testes JVM, 0 falhas.**
+- **Publicada: v0.4.2** (versionCode 14) — GitHub Release "Latest", tag `v0.4.2`.
+  APK: https://github.com/drcaetanomilani/teleprompter-t3/releases/download/v0.4.2/teleprompter-t3-v0.4.2.apk (1.428.065 bytes;
+  o tamanho repete por causa do preenchimento da assinatura), cópia em `/workspace/teleprompter-desview/releases/`
+  com `notes-v0.4.2.md`. Assinatura conferida (SHA-256 `8b05f947…4e4c847`). **159 testes JVM, 0 falhas.**
 - Painel (PR #89): lista `{"roteiros":[…]}`, item sem envelope, `id` = 24 hex, `versao` igual na lista e no item,
   404 fora da chave, 401 sem chave. Títulos comparados como o `tpTitulo` do Painel (letras e dígitos, sem acento/caixa).
+
+## v0.4.2 — o que mudou
+- Tela principal: nome inteiro na barra; ao abrir, rola até o roteiro caber (BringIntoViewRequester); paisagem com barra
+  superior numa linha. "Já gravei" → seção cinza "Gravados" no fim (`core/Indice`, prefs `t3_gravados`), "Voltar para a
+  lista" desfaz. Decisão: gravado com versão nova CONTINUA em Gravados, com o aviso piscando.
+- Tela do Painel: só a relação (linha = nome inteiro · equipe + ícone ⬇), Baixados em cinza menor, sem Gravar;
+  engrenagem ⚙ com Testar conexão / Trocar chave / Apagar chave; ⟳ atualiza; sem chave, campo direto.
 
 ## v0.4.1 — o que mudou
 - VÍDEO: cada parágrafo aparece com o `//` VISÍVEL no fim e o seguinte logo na linha de baixo; sem rótulo "Take N" e sem

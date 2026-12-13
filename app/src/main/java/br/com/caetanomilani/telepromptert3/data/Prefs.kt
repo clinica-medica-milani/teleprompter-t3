@@ -95,6 +95,15 @@ class Prefs(context: Context) {
         if (now) e.commit() else e.apply()
     }
 
+    /** v0.4.2: roteiros marcados "Já gravei" (id → quando foi marcado). Ver core/Indice. */
+    private val gp = context.getSharedPreferences("t3_gravados", Context.MODE_PRIVATE)
+    fun loadGravados(): Map<String, Long> = gp.all.mapNotNull { (k, v) -> (v as? Long)?.let { k to it } }.toMap()
+    fun saveGravados(m: Map<String, Long>) {
+        val e = gp.edit().clear()
+        m.forEach { (k, v) -> e.putLong(k, v) }
+        e.commit()
+    }
+
     /** Altura da prévia ao vivo na tela de Configurações (30–70%, padrão 60%). */
     fun loadPreviewSplit(): Int = SplitMath.clampPct(sp.getInt("previewSplitPct", SplitMath.DEFAULT_PCT))
     fun savePreviewSplitNow(pct: Int) { sp.edit().putInt("previewSplitPct", SplitMath.clampPct(pct)).commit() }
