@@ -4,6 +4,14 @@ App Android de Teleprompter dedicado para o **Desview T3** (celular com tela AMO
 
 Feito sob medida para o Dr. Caetano Milani, substituindo o app oficial (com anúncios, tela que apaga e ajustes travados).
 
+## Novidades da v0.3.2 (correção do arraste da linha guia + faixa 5%–95%)
+
+- **Bug corrigido:** desde a v0.3.0 o arraste da linha guia andava 1 quadro e congelava (em `ACTION_MOVE` a condição exigia `!gestureConsumed`, que o próprio início do arraste ligava). Agora a máquina de estado pura `core/GuideDrag.kt` (IDLE → GRABBED → DRAGGING) decide o início do arraste (touchSlop), atualiza a posição em **todo** `ACTION_MOVE` até `ACTION_UP/CANCEL` e devolve a posição final para salvar (`commit` síncrono + slider sincronizado).
+- **Sem pulo ao pegar:** a guia segue o deslocamento do dedo desde o toque (antes saltava para a posição exata do dedo, até 32 dp).
+- **Espelho vertical:** `event.y` é local da View; ao despachar o toque, o Android aplica a inversa de `scaleX/scaleY = -1`, então o Y bate com o desenho da guia e ela acompanha o dedo na tela sem inversão. A prévia de Configurações usa a mesma `PrompterView` (via `AndroidView`), com o mesmo comportamento. O gesto de espelho H/V continua em `rawX/rawY` e nunca dispara se o toque começou na faixa da guia.
+- **Convivência:** 2º dedo durante o arraste da guia → a posição é salva e o gesto vira pinça (letra/margem); divisória de Configurações (Compose, fora da View) inalterada; controle Desview T3 inalterado.
+- **Faixa da linha guia liberada de 15%–60% para 5%–95%** (`GuideMath.MIN_PCT/MAX_PCT`, usados no arraste, no slider e em `Prefs`).
+
 ## Novidades da v0.3.1 (espelho por gesto direcional)
 
 - **Gesto direcional IDEMPOTENTE** (não é alternância) para **Espelho H** e **Espelho V**, em **Gravar** e na **prévia** de Configurações:
@@ -62,7 +70,7 @@ No painel: **Configurações → Agente IA** → no agente usado pelo teleprompt
 - **Biblioteca de textos avulsos (offline):** criar, editar, excluir e gravar. Os textos ficam só no celular (arquivo JSON privado do app, sem backup em nuvem). No primeiro uso aparece o roteiro de exemplo *Teste Desview T3 — Exemplo* (TAKE 1, 2 e 3).
 - **Tela de gravação:** fundo preto puro, texto branco, tela cheia, tela sempre acesa, rolagem lisa a 120 Hz (mesma velocidade em 60 Hz), linhas TAKE/CENA/CORTE/BLOCO destacadas em amarelo suave.
 - **Espelho horizontal** (ligado por padrão para o vidro) e **vertical** — só o texto, a contagem e o aviso rápido são espelhados; o painel de ajustes continua legível.
-- **Ajustes** (aparecem ao pausar ou tocar na tela e somem no Play): letra 24–96 sp, margens 0–35% de cada lado, velocidade 1–100, linha guia (posição 15–60%), contagem Sem/3s/5s, brilho (sistema ou 10–100%), orientação Livre / Em pé / Deitado e "Travar rotação ao gravar". Tudo é salvo automaticamente.
+- **Ajustes** (aparecem ao pausar ou tocar na tela e somem no Play): letra 24–96 sp, margens 0–35% de cada lado, velocidade 1–100, linha guia (posição 15–60%; 5–95% a partir da v0.3.2), contagem Sem/3s/5s, brilho (sistema ou 10–100%), orientação Livre / Em pé / Deitado e "Travar rotação ao gravar". Tudo é salvo automaticamente.
 - **Controle Desview T3** com mapeamento padrão real (capturado no Galaxy S22+):
 
 | Ação | Botão padrão |

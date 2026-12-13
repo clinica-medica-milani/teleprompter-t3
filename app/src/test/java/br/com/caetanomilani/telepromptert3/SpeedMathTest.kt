@@ -42,9 +42,9 @@ class SpeedMathTest {
     }
 
     @Test fun ajustesFicamNasFaixas() {
-        val s = PrompterSettings(fontSp = 200, marginPct = 50, speed = 0, guidePct = 5, countdown = 4, brightness = 1).sanitized()
+        val s = PrompterSettings(fontSp = 200, marginPct = 50, speed = 0, guidePct = 2, countdown = 4, brightness = 1).sanitized()
         assertEquals(96, s.fontSp); assertEquals(35, s.marginPct); assertEquals(1, s.speed)
-        assertEquals(15, s.guidePct); assertEquals(3, s.countdown); assertEquals(10, s.brightness)
+        assertEquals(5, s.guidePct); assertEquals(3, s.countdown); assertEquals(10, s.brightness)
         val d = PrompterSettings()
         assertTrue(d.mirrorH); assertTrue(!d.mirrorV); assertEquals(3, d.countdown); assertTrue(d.lockOnPlay)
     }

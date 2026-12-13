@@ -5,8 +5,8 @@ import kotlin.math.roundToInt
 
 /** Linha guia arrastada com o dedo: limites, conversão de posição e salvamento. */
 object GuideMath {
-    const val MIN_PCT = 15
-    const val MAX_PCT = 60
+    const val MIN_PCT = 5
+    const val MAX_PCT = 95
     /** Faixa de captura ao redor da linha guia (dp). */
     const val GRAB_DP = 32f
     /** Movimento mínimo (dp) para virar arraste (abaixo disso é toque simples). */

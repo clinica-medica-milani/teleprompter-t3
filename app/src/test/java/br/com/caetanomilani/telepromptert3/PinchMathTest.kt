@@ -98,12 +98,12 @@ class PinchMathTest {
         assertEquals(48, s.font)
     }
 
-    @Test fun arrasteDaLinhaGuiaLimites15a60() {
-        assertEquals(15, GuideMath.pctFromY(0f, 2000f))
-        assertEquals(60, GuideMath.pctFromY(2000f, 2000f))
+    @Test fun arrasteDaLinhaGuiaLimites5a95() {
+        assertEquals(5, GuideMath.pctFromY(0f, 2000f))
+        assertEquals(95, GuideMath.pctFromY(2000f, 2000f))
         assertEquals(42, GuideMath.pctFromY(840f, 2000f))
-        assertEquals(15, GuideMath.clampPct(3))
-        assertEquals(60, GuideMath.clampPct(99))
+        assertEquals(5, GuideMath.clampPct(3))
+        assertEquals(95, GuideMath.clampPct(99))
     }
 
     @Test fun divisoriaPadrao60ELimites30a70() {

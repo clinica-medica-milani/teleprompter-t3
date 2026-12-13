@@ -2,6 +2,7 @@ package br.com.caetanomilani.telepromptert3.data
 
 import android.content.Context
 import br.com.caetanomilani.telepromptert3.controller.BindingMap
+import br.com.caetanomilani.telepromptert3.core.GuideMath
 import br.com.caetanomilani.telepromptert3.core.SplitMath
 import br.com.caetanomilani.telepromptert3.core.ZoneBrightness
 
@@ -33,7 +34,7 @@ data class PrompterSettings(
         fontSp = fontSp.coerceIn(24, 96),
         marginPct = marginPct.coerceIn(0, 35),
         speed = speed.coerceIn(1, 100),
-        guidePct = guidePct.coerceIn(15, 60),
+        guidePct = GuideMath.clampPct(guidePct),
         countdown = if (countdown in setOf(0, 3, 5)) countdown else 3,
         brightness = brightness.coerceIn(10, 100),
         zoneActive = ZoneBrightness.clampActive(zoneActive),
@@ -82,7 +83,7 @@ class Prefs(context: Context) {
     fun saveSpeedNow(level: Int) { sp.edit().putInt("speed", level.coerceIn(1, 100)).commit() }
 
     /** Linha guia arrastada com o dedo: gravada na hora (commit síncrono) como nova posição padrão. */
-    fun saveGuideNow(pct: Int) { sp.edit().putInt("guidePct", pct.coerceIn(15, 60)).commit() }
+    fun saveGuideNow(pct: Int) { sp.edit().putInt("guidePct", GuideMath.clampPct(pct)).commit() }
 
     /** Pinça na tela: letra/margem gravadas na hora (commit síncrono) como novo padrão. */
     fun saveFontNow(sp: Int) { this.sp.edit().putInt("fontSp", sp.coerceIn(24, 96)).commit() }

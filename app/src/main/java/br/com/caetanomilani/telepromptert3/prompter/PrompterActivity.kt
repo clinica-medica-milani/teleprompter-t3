@@ -641,7 +641,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
                 SwitchRow("Espelho horizontal (vidro do T3)", s.mirrorH) { v -> update { it.copy(mirrorH = v) } }
                 SwitchRow("Espelho vertical", s.mirrorV) { v -> update { it.copy(mirrorV = v) } }
                 SwitchRow("Linha guia de leitura", s.guideOn) { v -> update { it.copy(guideOn = v) } }
-                SliderRow("Posição da linha guia", "" + s.guidePct + "% da altura", s.guidePct, 15, 60) { v -> update { it.copy(guidePct = v) } }
+                SliderRow("Posição da linha guia", "" + s.guidePct + "% da altura", s.guidePct, GuideMath.MIN_PCT, GuideMath.MAX_PCT) { v -> update { it.copy(guidePct = v) } }
                 Label("Brilho do texto por faixa (em relação à linha guia)")
                 SliderRow("Brilho na linha de leitura", "" + s.zoneActive + "%", s.zoneActive, ZoneBrightness.ACTIVE_MIN, ZoneBrightness.ACTIVE_MAX) { v -> update { it.copy(zoneActive = v) } }
                 SliderRow("Brilho do texto ainda não lido", "" + s.zoneUpcoming + "%", s.zoneUpcoming, ZoneBrightness.UPCOMING_MIN, ZoneBrightness.UPCOMING_MAX) { v -> update { it.copy(zoneUpcoming = v) } }

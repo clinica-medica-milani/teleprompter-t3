@@ -25,6 +25,7 @@ import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import br.com.caetanomilani.telepromptert3.core.GuideDrag
 import br.com.caetanomilani.telepromptert3.core.GuideMath
 import br.com.caetanomilani.telepromptert3.core.MirrorGesture
 import br.com.caetanomilani.telepromptert3.core.PinchMath
@@ -48,7 +49,7 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
         fun onActiveChanged(active: Boolean)
         fun onReachedEnd()
         fun onTap()
-        /** Linha guia sendo arrastada com o dedo (porcentagem já limitada 15–60%). */
+        /** Linha guia sendo arrastada com o dedo (porcentagem já limitada 5–95%). */
         fun onGuideDragging(pct: Int)
         /** Soltou o dedo depois de arrastar a linha guia. */
         fun onGuideDragged(pct: Int)
@@ -122,8 +123,8 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
     private val touchSlop = max(ViewConfiguration.get(context).scaledTouchSlop.toFloat(), GuideMath.SLOP_DP * density)
     private var downX = 0f
     private var downY = 0f
-    private var grabbingGuide = false
-    private var draggingGuide = false
+    /** Arraste da linha guia (máquina de estado pura em core/GuideDrag). */
+    private val guideDrag = GuideDrag(GuideMath.GRAB_DP * density, touchSlop)
     /** Pinça em andamento (2 dedos) e "gesto consumido": nada vira toque até todos os dedos saírem. */
     private var pinch: PinchMath.Session? = null
     private var gestureConsumed = false
@@ -367,8 +368,7 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
 
     private fun startPinch(e: MotionEvent) {
         // Um arraste da linha guia em andamento termina (e é salvo) antes da pinça começar.
-        if (draggingGuide) listener?.onGuideDragged(guidePct)
-        grabbingGuide = false; draggingGuide = false
+        guideDrag.finish()?.let { listener?.onGuideDragged(it) }
         gestureConsumed = true
         mirror?.cancel() // 2º dedo: o gesto de espelho é cancelado
         pinch = PinchMath.Session(
@@ -393,15 +393,15 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        // Coordenadas já vêm no espaço da View (espelho H/V considerado pelo Android).
+        // event.x/y são LOCAIS da View: o Android aplica a inversa de scaleX/scaleY (espelho) ao despachar,
+        // então batem com o desenho da guia. Para o espelho por gesto usa-se rawX/rawY (tela física).
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x; downY = event.y
                 gestureConsumed = false; pinch = null
-                grabbingGuide = guideOn && height > 0 && GuideMath.isNearGuide(event.y, guideY(), GuideMath.GRAB_DP * density)
-                draggingGuide = false
+                val onGuide = guideDrag.down(event.y, guideY(), guidePct, guideOn, height.toFloat())
                 // Espelho: medido em rawX/rawY (físico); se começou na faixa da guia, nunca dispara.
-                mirror = MirrorGesture.Tracker(event.rawX, event.rawY, MirrorGesture.THRESHOLD_DP * density, startedOnGuide = grabbingGuide)
+                mirror = MirrorGesture.Tracker(event.rawX, event.rawY, MirrorGesture.THRESHOLD_DP * density, startedOnGuide = onGuide)
                 // Pede ao pai (Compose) para não roubar o gesto: arraste e pinça são desta View.
                 parent?.requestDisallowInterceptTouchEvent(true)
             }
@@ -418,13 +418,12 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
                             PinchMath.Axis.NONE -> Unit
                         }
                     }
-                } else if (grabbingGuide && !gestureConsumed) {
-                    if (!draggingGuide && GuideMath.isDrag(event.y - downY, touchSlop)) { draggingGuide = true; gestureConsumed = true }
-                    if (draggingGuide) {
-                        val pct = GuideMath.pctFromY(event.y, height.toFloat())
-                        if (pct != guidePct) { guidePct = pct; invalidate(); listener?.onGuideDragging(pct) }
-                    }
-                } else if (!grabbingGuide) {
+                } else if (guideDrag.isGrabbed) {
+                    // O gesto é da guia: cada MOVE atualiza até soltar (não depende de gestureConsumed).
+                    val pct = guideDrag.move(event.y, height.toFloat())
+                    if (guideDrag.isDragging) gestureConsumed = true
+                    if (pct != null) { guidePct = pct; invalidate(); listener?.onGuideDragging(pct) }
+                } else {
                     if (!gestureConsumed && (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop)) {
                         gestureConsumed = true // arraste comum: não vira toque
                     }
@@ -436,18 +435,19 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
                 if (event.pointerCount <= 2) endPinch()
             }
             MotionEvent.ACTION_UP -> {
-                if (pinch == null && !grabbingGuide) fireMirror(mirror?.up(event.rawX, event.rawY))
+                if (pinch == null && !guideDrag.isGrabbed) fireMirror(mirror?.up(event.rawX, event.rawY))
                 mirror = null
                 endPinch()
-                if (draggingGuide) listener?.onGuideDragged(guidePct)
+                val dragged = guideDrag.finish()
+                if (dragged != null) listener?.onGuideDragged(dragged)
                 else if (!gestureConsumed && abs(event.x - downX) <= touchSlop && abs(event.y - downY) <= touchSlop) { performClick(); listener?.onTap() }
-                grabbingGuide = false; draggingGuide = false; gestureConsumed = false
+                gestureConsumed = false
             }
             MotionEvent.ACTION_CANCEL -> {
                 mirror?.cancel(); mirror = null
                 endPinch()
-                if (draggingGuide) listener?.onGuideDragged(guidePct)
-                grabbingGuide = false; draggingGuide = false; gestureConsumed = false
+                guideDrag.finish()?.let { listener?.onGuideDragged(it) }
+                gestureConsumed = false
             }
         }
         return true
