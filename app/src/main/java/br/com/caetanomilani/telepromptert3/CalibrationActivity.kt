@@ -149,6 +149,15 @@ class CalibrationActivity : ComponentActivity() {
                 }
                 if (lastInput.isNotEmpty()) Text("Último recebido: " + lastInput, color = Dim, fontSize = 13.sp)
             }
+            Text(
+                "Como funciona na gravação:\n" +
+                    "• OK: 1º toque inicia (3-2-1 só no começo do roteiro); toque de novo pausa; outro toque continua de onde parou, sem contagem.\n" +
+                    "• B: toque curto = volta ao início do take atual (TAKE / CORTE / CENA / BLOCO); se já estiver no começo dele, vai para o anterior.\n" +
+                    "• B segurado (~0,6 s) ou dois toques rápidos = volta ao início do roteiro inteiro.\n" +
+                    "• Select: abre / fecha as Configurações por cima do texto, sem perder o ponto.\n" +
+                    "• Se o gatilho OK não pausar, toque em \"Play / Pausa\" abaixo e aperte o gatilho para gravá-lo.",
+                color = Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)
+            )
             Spacer(Modifier.height(8.dp))
             LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 items(PrompterAction.values().toList(), key = { it.name }) { a ->

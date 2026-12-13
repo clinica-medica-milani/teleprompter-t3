@@ -80,6 +80,9 @@ class Prefs(context: Context) {
     /** Velocidade ajustada pelo controle: gravada na hora (commit síncrono) como novo padrão. */
     fun saveSpeedNow(level: Int) { sp.edit().putInt("speed", level.coerceIn(1, 100)).commit() }
 
+    /** Linha guia arrastada com o dedo: gravada na hora (commit síncrono) como nova posição padrão. */
+    fun saveGuideNow(pct: Int) { sp.edit().putInt("guidePct", pct.coerceIn(15, 60)).commit() }
+
     fun loadBindings(): BindingMap = BindingMap.fromStrings { k -> if (bp.contains(k)) bp.getString(k, "") else null }
 
     fun saveBindings(m: BindingMap) {

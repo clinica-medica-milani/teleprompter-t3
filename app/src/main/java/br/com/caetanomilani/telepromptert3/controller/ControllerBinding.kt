@@ -9,8 +9,8 @@ enum class PrompterAction(val label: String, val repeatable: Boolean) {
     SPEED_DOWN("Desacelerar", true),
     FORWARD("Avançar texto", true),
     BACKWARD("Voltar texto", true),
-    RESTART("Voltar ao início", false),
-    TOGGLE_PANEL("Mostrar / ocultar ajustes", false),
+    RESTART("Voltar ao início (take / roteiro)", false),
+    TOGGLE_PANEL("Abrir / fechar Configurações", false),
 }
 
 /** Códigos de eixo do Android (iguais a MotionEvent.AXIS_*). */
@@ -116,6 +116,13 @@ class BindingMap(initial: Map<PrompterAction, ControllerBinding?> = emptyMap()) 
         if (direction == 0) null
         else map.entries.firstOrNull { (_, b) -> b is ControllerBinding.AxisBinding && b.matches(axis, direction) }?.key
 
+    /**
+     * Igual a [actionForKey], mas teclas "universais" de confirmar/mídia (DPAD centro, Enter, Espaço,
+     * Play/Pausa de mídia) viram Play/Pausa quando não estão calibradas para outra ação.
+     */
+    fun actionForKeyOrFallback(keyCode: Int, scanCode: Int): PrompterAction? =
+        actionForKey(keyCode, scanCode) ?: if (keyCode in PLAY_FALLBACK_KEYS) PrompterAction.PLAY_PAUSE else null
+
     /** Atribui e retorna a ação que perdeu esse mesmo botão (ou null). */
     fun assign(action: PrompterAction, binding: ControllerBinding?): PrompterAction? {
         var lost: PrompterAction? = null
@@ -137,6 +144,8 @@ class BindingMap(initial: Map<PrompterAction, ControllerBinding?> = emptyMap()) 
         const val KEY_BUTTON_A = 96
         const val KEY_BUTTON_B = 97
         const val KEY_BUTTON_SELECT = 109
+        /** DPAD_CENTER, ENTER, SPACE, MEDIA_PLAY_PAUSE, MEDIA_PLAY, MEDIA_PAUSE, NUMPAD_ENTER. */
+        val PLAY_FALLBACK_KEYS = setOf(23, 66, 62, 85, 126, 127, 160)
 
         /** Padrão real capturado no Galaxy S22+ com o controle "Desview Mouse" (07d7:0000). */
         fun defaults(): BindingMap = BindingMap(

@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +45,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +61,9 @@ import br.com.caetanomilani.telepromptert3.controller.AxisTracker
 import br.com.caetanomilani.telepromptert3.controller.Axes
 import br.com.caetanomilani.telepromptert3.controller.BindingMap
 import br.com.caetanomilani.telepromptert3.controller.PrompterAction
+import br.com.caetanomilani.telepromptert3.core.GuideMath
+import br.com.caetanomilani.telepromptert3.core.PlaybackLogic
+import br.com.caetanomilani.telepromptert3.core.RestartGesture
 import br.com.caetanomilani.telepromptert3.core.SpeedControl
 import br.com.caetanomilani.telepromptert3.core.ZoneBrightness
 import br.com.caetanomilani.telepromptert3.data.OrientationMode
@@ -94,6 +101,15 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
     private var recordMode = true
     private var active by mutableStateOf(false)
     private var title by mutableStateOf("")
+    /** Painel de Configurações aberto POR CIMA da tela de gravação (texto continua visível ao fundo). */
+    private var overlayOpen by mutableStateOf(false)
+
+    // Botão B: toque curto = início do take · segurar / toque duplo = início do roteiro
+    private val restartGesture = RestartGesture()
+    private var restartSource: String? = null
+    private val restartLongRunnable = Runnable {
+        applyRestart(restartGesture.checkLong(SystemClock.uptimeMillis()))
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private val axisTracker = AxisTracker()
@@ -147,6 +163,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
 
     override fun onPause() {
         stopRepeat()
+        cancelRestartPress()
         prompter.pause()
         super.onPause()
     }
@@ -210,6 +227,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         prompter.setZones(s.zoneActive, s.zoneUpcoming, s.zoneRead)
         prompter.scaleX = if (s.mirrorH) -1f else 1f
         prompter.scaleY = if (s.mirrorV) -1f else 1f
+        prompter.setHudOnRight(s.mirrorH)
         applyBrightness(s)
         applyOrientation()
     }
@@ -235,36 +253,81 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
 
     // ---------------- Ações ----------------
 
-    private fun play() { prompter.play(settings.countdown) }
-
+    /**
+     * Play/Pausa. 3-2-1 só no início do roteiro; retomar no meio é imediato; OK durante a contagem cancela.
+     */
     private fun togglePlay() {
-        if (prompter.isActive) { prompter.pause(); prompter.showHud("Pausado") }
-        else play()
+        when (prompter.playPause(settings.countdown)) {
+            PlaybackLogic.Next.PAUSE -> prompter.showHud("⏸ Pausado")
+            PlaybackLogic.Next.START_NOW -> prompter.showHud("▶ Rodando")
+            PlaybackLogic.Next.START_COUNTDOWN -> Unit // a própria contagem na tela confirma
+        }
     }
 
     private fun statusHud() {
-        prompter.showHud((if (prompter.isActive) "Rodando" else "Pausado") + " · Velocidade " + settings.speed, 1800)
+        prompter.showHud((if (prompter.isActive) "▶ Rodando" else "⏸ Pausado") + " · Vel. " + settings.speed)
+    }
+
+    private fun openPanel() {
+        if (overlayOpen) return
+        stopRepeat(); cancelRestartPress()
+        prompter.pause() // a posição (scroll) fica exatamente onde estava
+        overlayOpen = true
+    }
+
+    private fun closePanel() {
+        if (!overlayOpen) return
+        overlayOpen = false
+        hideSystemBars()
+    }
+
+    private fun togglePanel() { if (overlayOpen) closePanel() else openPanel() }
+
+    private fun restartWhole() { prompter.restart(); prompter.showHud("Início do roteiro") }
+
+    private fun applyRestart(r: RestartGesture.Result) {
+        when (r) {
+            RestartGesture.Result.TAKE_START -> {
+                prompter.goToTakeStart()
+                prompter.showHud(if (prompter.isAtStart) "Início do roteiro" else "Início do take")
+            }
+            RestartGesture.Result.SCRIPT_START -> restartWhole()
+            RestartGesture.Result.NONE -> Unit
+        }
+    }
+
+    private fun cancelRestartPress() {
+        handler.removeCallbacks(restartLongRunnable)
+        restartSource = null
     }
 
     private fun perform(action: PrompterAction) {
         when (action) {
-            PrompterAction.PLAY_PAUSE -> togglePlay()
+            PrompterAction.PLAY_PAUSE -> { if (overlayOpen) closePanel(); togglePlay() }
             PrompterAction.SPEED_UP, PrompterAction.SPEED_DOWN -> {
                 // Vira a nova velocidade padrão na hora (persistida já, antes de qualquer outra coisa).
                 val next = SpeedControl.adjust(settings.speed, action == PrompterAction.SPEED_UP) { prefs.saveSpeedNow(it) }
                 update { it.copy(speed = next) }
-                prompter.showHud("Velocidade " + next + " · salva")
+                prompter.showHud("Vel. " + next)
             }
             PrompterAction.FORWARD -> { prompter.jumpDp(JUMP_DP); prompter.showHud("Avançar ▸") }
             PrompterAction.BACKWARD -> { prompter.jumpDp(-JUMP_DP); prompter.showHud("◂ Voltar") }
-            PrompterAction.RESTART -> { prompter.restart(); prompter.showHud("Início") }
-            // No modo Gravar não abre painel nenhum: mostra só um aviso rápido de status.
-            PrompterAction.TOGGLE_PANEL -> statusHud()
+            // Pelo botão da tela (sem gesto): volta ao início do roteiro inteiro.
+            PrompterAction.RESTART -> restartWhole()
+            PrompterAction.TOGGLE_PANEL -> if (recordMode) togglePanel() else statusHud()
         }
     }
 
     private fun startPress(action: PrompterAction, source: String) {
         stopRepeat()
+        if (action == PrompterAction.RESTART) {
+            // Decide no soltar (curto/duplo) ou após 600 ms segurando (longo).
+            cancelRestartPress()
+            restartSource = source
+            restartGesture.down(SystemClock.uptimeMillis())
+            handler.postDelayed(restartLongRunnable, restartGesture.longPressMs)
+            return
+        }
         perform(action)
         if (action.repeatable) {
             repeatAction = action; repeatSource = source
@@ -272,7 +335,15 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         }
     }
 
-    private fun endPress(source: String) { if (repeatSource == source) stopRepeat() }
+    private fun endPress(source: String) {
+        if (restartSource == source) {
+            handler.removeCallbacks(restartLongRunnable)
+            restartSource = null
+            applyRestart(restartGesture.up(SystemClock.uptimeMillis()))
+            return
+        }
+        if (repeatSource == source) stopRepeat()
+    }
 
     private fun stopRepeat() {
         handler.removeCallbacks(repeatRunnable); repeatAction = null; repeatSource = null
@@ -285,28 +356,43 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
 
     override fun onReachedEnd() { prompter.showHud("Fim do texto", 2000) }
 
-    /** Toque na tela = Play/Pausa (nunca abre ajustes). */
-    override fun onTap() { togglePlay() }
+    /** Toque simples: no modo Gravar abre/fecha as Configurações por cima; na tela de Configurações testa a prévia. */
+    override fun onTap() { if (recordMode) togglePanel() else togglePlay() }
+
+    override fun onGuideDragging(pct: Int) { prompter.showHud("Linha guia " + pct + "%") }
+
+    override fun onGuideDragged(pct: Int) {
+        val p = GuideMath.finishDrag(pct) { prefs.saveGuideNow(it) } // commit síncrono
+        update { it.copy(guidePct = p) } // mantém o slider sincronizado
+        prompter.showHud("Linha guia " + p + "%")
+    }
 
     // ---------------- Controle Bluetooth ----------------
 
+    /**
+     * O controle é tratado AQUI, antes de super.dispatchKeyEvent: nenhum botão da tela (Compose) recebe
+     * BUTTON_A/DPAD_CENTER, então o OK nunca "clica" em Sair. Cada botão dispara uma única vez no
+     * ACTION_DOWN (repeatCount == 0); o ACTION_UP também é consumido.
+     */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         if (code == KeyEvent.KEYCODE_POWER) return super.dispatchKeyEvent(event)
-        // Em Configurações, o gesto/botão Voltar do próprio celular volta à lista (no modo Gravar, só o botão "Sair").
         val d = event.device
-        if (!recordMode && code == KeyEvent.KEYCODE_BACK && (d == null || d.isVirtual)) {
-            if (event.action == KeyEvent.ACTION_UP) exitScreen()
+        // Gesto/botão Voltar do próprio celular: fecha o painel por cima; na tela de Configurações volta à lista.
+        if (code == KeyEvent.KEYCODE_BACK && (d == null || d.isVirtual)) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                if (overlayOpen) closePanel() else if (!recordMode) exitScreen()
+            }
             return true
         }
         val src = "K" + code + ":" + event.scanCode
         when (event.action) {
             KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) {
-                bindings.actionForKey(code, event.scanCode)?.let { startPress(it, src) }
+                bindings.actionForKeyOrFallback(code, event.scanCode)?.let { startPress(it, src) }
             }
             KeyEvent.ACTION_UP -> endPress(src)
         }
-        return true // consome tudo (Voltar, botões, setas, volume, mídia) — a saída é pelo botão "Sair da gravação"
+        return true // consome tudo (Voltar do controle, botões, setas, volume, mídia)
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
@@ -339,16 +425,23 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             if (recordMode) {
                 AndroidView(factory = { prompter }, modifier = Modifier.fillMaxSize())
-                ExitButton(Modifier.align(Alignment.TopEnd))
+                if (!overlayOpen) ExitButton(Modifier.align(Alignment.TopEnd))
+                if (overlayOpen) {
+                    // Área fora do painel: tocar fecha e volta exatamente para onde estava.
+                    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { closePanel() }) })
+                    val pm = if (landscape) Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.55f).fillMaxHeight()
+                    else Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.58f)
+                    Panel(pm.pointerInput(Unit) { detectTapGestures { } }, overlay = true)
+                }
             } else if (landscape) {
                 Row(Modifier.fillMaxSize()) {
                     AndroidView(factory = { prompter }, modifier = Modifier.weight(0.45f).fillMaxHeight())
-                    Panel(Modifier.weight(0.55f).fillMaxHeight())
+                    Panel(Modifier.weight(0.55f).fillMaxHeight(), overlay = false)
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
                     AndroidView(factory = { prompter }, modifier = Modifier.fillMaxWidth().weight(0.4f))
-                    Panel(Modifier.fillMaxWidth().weight(0.6f))
+                    Panel(Modifier.fillMaxWidth().weight(0.6f), overlay = false)
                 }
             }
         }
@@ -360,24 +453,35 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         Box(
             modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)
                 .background(Color(0x33FFFFFF), RoundedCornerShape(20.dp))
+                // Nunca focável por controle/teclado: BUTTON_A / DPAD_CENTER jamais "clicam" em Sair.
+                .focusProperties { canFocus = false }
                 .clickable { exitScreen() }
                 .padding(horizontal = 18.dp, vertical = 10.dp)
         ) { Text("Sair", color = Color(0x99FFFFFF), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
     }
 
     @Composable
-    private fun Panel(modifier: Modifier) {
+    private fun Panel(modifier: Modifier, overlay: Boolean) {
         val s = settings
         Column(
-            modifier.background(Color(0xF0101010), RoundedCornerShape(16.dp))
+            modifier.background(if (overlay) Color(0xCC101010) else Color(0xF0101010), RoundedCornerShape(16.dp))
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(12.dp)
         ) {
-            Text("Configurações · " + title, color = Dim, fontSize = 13.sp, maxLines = 1)
-            Text("A prévia acima mostra cada ajuste ao vivo. Tudo é salvo automaticamente.", color = Dim, fontSize = 12.sp)
+            // Cabeçalho fixo (fora da rolagem) com botão sempre visível.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Configurações · " + title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                if (overlay) BigButton("Fechar ✕", Gray, Modifier, 15) { closePanel() }
+                else BigButton("Sair", Red, Modifier, 16) { exitScreen() }
+            }
+            Text(
+                if (overlay) "O texto continua no mesmo ponto. Toque fora do painel ou aperte Select para voltar. Tudo é salvo automaticamente."
+                else "A prévia mostra cada ajuste ao vivo. Tudo é salvo automaticamente.",
+                color = Dim, fontSize = 12.sp
+            )
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 BigButton(if (active) "Pausar prévia" else "▶ Testar prévia", if (active) Gray else Green, Modifier.weight(1.3f), 16) { togglePlay() }
-                BigButton("Início", Gray, Modifier.weight(1f)) { perform(PrompterAction.RESTART) }
+                BigButton("Início do roteiro", Gray, Modifier.weight(1f), 14) { perform(PrompterAction.RESTART) }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 SliderRow("Tamanho da letra", "" + s.fontSp + " sp", s.fontSp, 24, 96) { v -> update { it.copy(fontSp = v) } }
@@ -405,10 +509,10 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
                     BigButton("Calibrar controle", Blue, Modifier.weight(1f), 14) {
                         prompter.pause(); startActivity(Intent(this@PrompterActivity, CalibrationActivity::class.java))
                     }
-                    BigButton("Voltar à lista", Red, Modifier.weight(1f), 14) { exitScreen() }
+                    BigButton(if (overlay) "Sair da gravação" else "Voltar à lista", Red, Modifier.weight(1f), 14) { exitScreen() }
                 }
                 Text(
-                    "Controle: OK = Play/Pausa · ↑/↓ = velocidade (vira o novo padrão) · →/← = avançar/voltar · B = início · Select = status rápido",
+                    "Controle: OK = Play/Pausa (3-2-1 só no início do roteiro) · ↑/↓ = velocidade (vira o novo padrão) · →/← = avançar/voltar · B curto = início do take · B segurado ou duplo = início do roteiro · Select = abrir/fechar Configurações na gravação · Arraste a linha guia com o dedo na tela de gravação.",
                     color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)
                 )
             }

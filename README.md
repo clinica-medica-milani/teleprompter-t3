@@ -4,6 +4,15 @@ App Android de Teleprompter dedicado para o **Desview T3** (celular com tela AMO
 
 Feito sob medida para o Dr. Caetano Milani, substituindo o app oficial (com anúncios, tela que apaga e ajustes travados).
 
+## Novidades da v0.2.2 (ajustes pedidos após o teste da v0.2.1 no T3)
+
+- **Botão "Sair"** fixo no cabeçalho da tela de Configurações (volta à lista sem o gesto Voltar do Android).
+- **Configurações por cima da gravação:** no modo Gravar, toque simples na tela ou `Select` abre um painel semitransparente por cima do texto, sem perder a posição; tocar fora ou `Select` de novo fecha.
+- **OK (Play/Pausa) corrigido:** 3-2-1 só no início do roteiro; pausar e apertar OK de novo retoma na hora, do mesmo ponto; OK durante a contagem cancela. Botão "Sair" não focável pelo controle. Teclas de confirmar/mídia (DPAD centro, Enter, Espaço, Play/Pausa) também funcionam como Play/Pausa se não estiverem calibradas para outra ação.
+- **Linha guia arrastável com o dedo** na tela de gravação (faixa de ±32 dp, entre 15% e 60% da altura), salva na hora e sincronizada com o slider.
+- **B = início do take** (`TAKE/CORTE/CENA/BLOCO`) no toque curto; **segurar B (≥ 600 ms) ou toque duplo (≤ 400 ms) = início do roteiro**.
+- **Selo discreto de ~1 s no canto** (espelhado com o texto): `▶ Rodando`, `⏸ Pausado`, `Vel. 45`, `Início do take`, `Início do roteiro`, `Linha guia 34%`.
+
 ## Novidades da v0.2.1 (ajustes pedidos após o teste da v0.2.0 no T3)
 
 - **4 botões por roteiro na lista:** **Gravar** (tela limpa: só texto, linha guia e um botão discreto "Sair"; tocar na tela = Play/Pausa; `Select` mostra só um aviso rápido de status), **Configurações** (ajustes + prévia ao vivo com botão de testar), **Editar** e **Excluir** (com confirmação).

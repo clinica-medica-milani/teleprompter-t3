@@ -24,9 +24,14 @@ import android.util.TypedValue
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
+import br.com.caetanomilani.telepromptert3.core.GuideMath
+import br.com.caetanomilani.telepromptert3.core.PlaybackLogic
+import br.com.caetanomilani.telepromptert3.core.TakeNav
 import br.com.caetanomilani.telepromptert3.core.SpeedMath
 import br.com.caetanomilani.telepromptert3.core.TakeParser
 import br.com.caetanomilani.telepromptert3.core.ZoneBrightness
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -41,6 +46,10 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
         fun onActiveChanged(active: Boolean)
         fun onReachedEnd()
         fun onTap()
+        /** Linha guia sendo arrastada com o dedo (porcentagem já limitada 15–60%). */
+        fun onGuideDragging(pct: Int)
+        /** Soltou o dedo depois de arrastar a linha guia. */
+        fun onGuideDragged(pct: Int)
     }
 
     var listener: Listener? = null
@@ -63,7 +72,7 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
     private val markerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCCFFD54F.toInt(); style = Paint.Style.FILL }
     private val hudBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xD91C1C1C.toInt() }
     private val hudPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFEDEDED.toInt(); textAlign = Paint.Align.CENTER; textSize = 18f * density; typeface = Typeface.DEFAULT_BOLD
+        color = 0xFFEDEDED.toInt(); textAlign = Paint.Align.CENTER; textSize = 16f * density; typeface = Typeface.DEFAULT_BOLD
     }
     private val progressPaint = Paint().apply { color = 0x40FFFFFF }
     /** Máscara de brilho por faixa (em coordenadas de TELA, fixa na linha guia). Recriada só quando mudam altura/guia/letra/brilhos. */
@@ -92,11 +101,29 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
     private var frameScheduled = false
     private var hudText: String? = null
     private var hudUntilMs = 0L
+    /** Selo no canto direito da View (true quando o espelho H está ligado → aparece à esquerda da tela, longe do "Sair"). */
+    private var hudOnRight = false
+
+    /** Início (caractere) de cada linha TAKE/CORTE/CENA/BLOCO e o topo Y real dela no StaticLayout. */
+    private var markerStarts: List<Int> = emptyList()
+    private var takeTops: List<Float> = emptyList()
+
+    // Arraste da linha guia com o dedo
+    private val touchSlop = max(ViewConfiguration.get(context).scaledTouchSlop.toFloat(), GuideMath.SLOP_DP * density)
+    private var downX = 0f
+    private var downY = 0f
+    private var grabbingGuide = false
+    private var draggingGuide = false
 
     val isActive: Boolean get() = isPlaying || counting
     val progress: Float get() = SpeedMath.progress(offsetPx, maxOffset())
 
-    init { isClickable = true; setBackgroundColor(Color.BLACK); keepScreenOn = true }
+    init {
+        isClickable = true
+        // Nunca recebe foco de teclado/controle: o controle é tratado só na Activity.
+        isFocusable = false
+        setBackgroundColor(Color.BLACK); keepScreenOn = true
+    }
 
     // ---------------- Configuração ----------------
 
@@ -108,6 +135,7 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
             s.setSpan(StyleSpan(Typeface.BOLD), r.first, r.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         spanned = s
+        markerStarts = TakeParser.markerLineRanges(rawText).map { it.first }
         offsetPx = 0f
         rebuild(keepPosition = false)
     }
@@ -122,6 +150,8 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
         }
     }
     val speed: Int get() = speedLevel
+    val guidePercent: Int get() = guidePct
+    fun setHudOnRight(right: Boolean) { if (right != hudOnRight) { hudOnRight = right; invalidate() } }
 
     private fun lineHeightPx(): Float = textPaint.fontSpacing * 1.18f
 
@@ -151,7 +181,7 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
         val charPos = if (keepPosition && old != null && old.lineCount > 0)
             old.getLineStart(old.getLineForVertical(offsetPx.toInt())) else 0
         val w = (width - 2 * marginPx()).toInt()
-        if (w <= 0) { layout = null; invalidate(); return }
+        if (w <= 0) { layout = null; takeTops = emptyList(); invalidate(); return }
         textPaint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, fontSp.toFloat(), dm)
         val l = StaticLayout.Builder.obtain(spanned, 0, spanned.length, textPaint, w)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
@@ -159,6 +189,7 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
             .setIncludePad(false)
             .build()
         layout = l
+        takeTops = markerStarts.filter { it <= spanned.length }.map { l.getLineTop(l.getLineForOffset(it)).toFloat() }
         offsetPx = if (keepPosition && l.lineCount > 0) l.getLineTop(l.getLineForOffset(charPos.coerceAtMost(spanned.length))).toFloat()
         else 0f
         offsetPx = offsetPx.coerceIn(0f, maxOffset())
@@ -167,9 +198,33 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
 
     // ---------------- Controle ----------------
 
-    fun play(countdownSec: Int) {
+    private fun state(): PlaybackLogic.State = when {
+        counting -> PlaybackLogic.State.COUNTING
+        isPlaying -> PlaybackLogic.State.PLAYING
+        else -> PlaybackLogic.State.PAUSED
+    }
+
+    /**
+     * Play/Pausa único (OK do controle, toque, botão de prévia). A contagem 3-2-1 só acontece
+     * quando o texto está no INÍCIO do roteiro; retomar no meio volta a rolar na hora.
+     */
+    fun playPause(countdownSec: Int): PlaybackLogic.Next {
+        val st = state()
+        if (st == PlaybackLogic.State.PAUSED) offsetPx = PlaybackLogic.startOffset(offsetPx, maxOffset())
+        val next = PlaybackLogic.onPlayPause(st, offsetPx, countdownSec)
+        when (next) {
+            PlaybackLogic.Next.PAUSE -> pause()
+            PlaybackLogic.Next.START_COUNTDOWN -> start(countdownSec)
+            PlaybackLogic.Next.START_NOW -> start(0)
+        }
+        return next
+    }
+
+    /** Começa a rolar (respeitando a regra da contagem só no início). */
+    fun play(countdownSec: Int) { if (!isActive) playPause(countdownSec) }
+
+    private fun start(countdownSec: Int) {
         if (isActive) return
-        if (offsetPx >= maxOffset() && maxOffset() > 0f) offsetPx = 0f
         if (countdownSec > 0) {
             counting = true
             countdownEndNanos = System.nanoTime() + countdownSec * 1_000_000_000L
@@ -190,9 +245,19 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
 
     fun restart() { pause(); offsetPx = 0f; invalidate() }
 
+    /** true se o texto está no início do roteiro (o próximo Play faz 3-2-1, se ativo). */
+    val isAtStart: Boolean get() = PlaybackLogic.isAtStart(offsetPx)
+
+    /** Pausa e coloca o início do take atual (ou anterior, se já estiver nele) exatamente na linha guia. */
+    fun goToTakeStart() {
+        pause()
+        offsetPx = TakeNav.takeStartTarget(takeTops, offsetPx, TakeNav.NEAR_DP * density).coerceIn(0f, maxOffset())
+        invalidate()
+    }
+
     fun jumpDp(dp: Float) { offsetPx = SpeedMath.jump(offsetPx, dp * density, maxOffset()); invalidate() }
 
-    fun showHud(text: String, durationMs: Long = 1200) {
+    fun showHud(text: String, durationMs: Long = 1000) {
         hudText = text; hudUntilMs = SystemClock.uptimeMillis() + durationMs
         invalidate(); schedule()
     }
@@ -269,18 +334,46 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
             canvas.drawText(remaining.toString(), cx, cy - (countPaint.descent() + countPaint.ascent()) / 2f, countPaint)
         }
         hudText?.let { t ->
+            // Selo compacto no canto superior; desenhado DENTRO da View, então é espelhado junto com o texto.
             val tw = hudPaint.measureText(t)
-            val pad = 14f * density
-            val top = 18f * density
-            hudRect.set(width / 2f - tw / 2f - pad, top, width / 2f + tw / 2f + pad, top + hudPaint.textSize + pad * 1.4f)
-            canvas.drawRoundRect(hudRect, 12f * density, 12f * density, hudBg)
-            canvas.drawText(t, width / 2f, hudRect.centerY() - (hudPaint.descent() + hudPaint.ascent()) / 2f, hudPaint)
+            val padX = 12f * density
+            val padY = 8f * density
+            val edge = 16f * density
+            val w = tw + 2 * padX
+            val left = if (hudOnRight) width - edge - w else edge
+            hudRect.set(left, edge, left + w, edge + hudPaint.textSize + 2 * padY)
+            canvas.drawRoundRect(hudRect, 10f * density, 10f * density, hudBg)
+            canvas.drawText(t, hudRect.centerX(), hudRect.centerY() - (hudPaint.descent() + hudPaint.ascent()) / 2f, hudPaint)
         }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_UP) { performClick(); listener?.onTap() }
+        // Coordenadas já vêm no espaço da View (espelho H/V considerado pelo Android).
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x; downY = event.y
+                grabbingGuide = guideOn && height > 0 && GuideMath.isNearGuide(event.y, guideY(), GuideMath.GRAB_DP * density)
+                draggingGuide = false
+                if (grabbingGuide) parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            MotionEvent.ACTION_MOVE -> if (grabbingGuide) {
+                if (!draggingGuide && GuideMath.isDrag(event.y - downY, touchSlop)) draggingGuide = true
+                if (draggingGuide) {
+                    val pct = GuideMath.pctFromY(event.y, height.toFloat())
+                    if (pct != guidePct) { guidePct = pct; invalidate(); listener?.onGuideDragging(pct) }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (draggingGuide) listener?.onGuideDragged(guidePct)
+                else if (abs(event.x - downX) <= touchSlop && abs(event.y - downY) <= touchSlop) { performClick(); listener?.onTap() }
+                grabbingGuide = false; draggingGuide = false
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (draggingGuide) listener?.onGuideDragged(guidePct)
+                grabbingGuide = false; draggingGuide = false
+            }
+        }
         return true
     }
 
