@@ -111,6 +111,31 @@ PÓS-VÍDEO
         }
     }
 
+    /** Exatamente o texto que o Painel grava (TP_EXEMPLO normalizado por tpValidar, 13/12/2026). */
+    @Test fun exemploOficialDoPainel() {
+        val painel = "STORY\n-\nCORTE\nPRÉ-VÍDEO\n-\nCORTE\nVÍDEO\n" +
+            "Você sabia que o seu coração bate cerca de cem mil vezes por dia? //\n" +
+            "Um estudo com mais de vinte mil pessoas mostrou que caminhar trinta minutos reduz o risco de infarto. //\n" +
+            "Comece hoje: dez minutos depois do almoço já fazem diferença. //\n" +
+            "CORTE\nPÓS-VÍDEO\n-\n"
+        val r = RoteiroFormato.ler(painel)
+        assertTrue(r.formatoNovo)
+        assertEquals(listOf("Take 1", "Take 2", "Take 3"), trechos(r, Tipo.TAKE))
+        assertEquals(listOf("—", "—", "—"), trechos(r, Tipo.VAZIO))
+        assertFalse(r.texto.contains("//"))
+        assertTrue(r.texto.contains("Take 3\nComece hoje: dez minutos depois do almoço já fazem diferença."))
+    }
+
+    @Test fun titulosComparadosComoNoPainel() {
+        // o Painel ignora acento, caixa e tudo que não é letra/dígito
+        for (v in listOf("PRE_VIDEO", "pré vídeo", "Pre-Video:", "PRÉ-VÍDEO")) assertEquals(v, "PRÉ-VÍDEO", RoteiroFormato.secao(v))
+        assertEquals("VÍDEO", RoteiroFormato.secao("Video:"))
+        assertEquals(null, RoteiroFormato.secao("PRE 2 VIDEO"))
+        assertEquals(null, RoteiroFormato.secao("STORIES"))
+        assertTrue(RoteiroFormato.isCorte("Corte:"))
+        assertFalse(RoteiroFormato.isCorte("CORTE 2"))
+    }
+
     @Test fun avisoRespeitaRemoverAnimacoes() {
         assertTrue(Animacoes.ligadas(1f))
         assertTrue(Animacoes.ligadas(0.5f))

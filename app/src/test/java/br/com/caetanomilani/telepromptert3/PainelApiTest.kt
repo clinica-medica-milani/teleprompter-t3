@@ -154,6 +154,22 @@ class PainelApiTest {
         assertTrue(f.calls.all { it.first == "GET" && it.third["Authorization"] == "Bearer " + key })
     }
 
+    /** Resposta real do Painel (functions/agente.js + teleprompter-biblioteca.js): id = 24 hex, versao igual na lista e no item. */
+    @Test fun contratoRealDoPainel() {
+        val id = "0123456789abcdef01234567"
+        val f = Fake { _, url, _ ->
+            if (url.endsWith("/teleprompter")) json(200, """{"roteiros":[{"id":"$id","titulo":"Jejum e insulina","projeto":"20261213_Projeto0012_Jejum-e-insulina","numero":12,"espacoId":"0AbCdEf","espacoNome":"Cuco","clienteId":"principal","clienteNome":"Dr. Caetano Milani","versao":"a1b2c3d4e5f60718","atualizadoEm":"2026-12-13T18:00:00.000Z","tamanho":321}]}""")
+            else json(200, """{"id":"$id","titulo":"Jejum e insulina","espacoNome":"Cuco","clienteNome":"Dr. Caetano Milani","versao":"a1b2c3d4e5f60718","atualizadoEm":"2026-12-13T18:00:00.000Z","tamanho":321,"texto":"STORY\n-\nCORTE\nPRÉ-VÍDEO\n-\nCORTE\nVÍDEO\nOi //\nCORTE\nPÓS-VÍDEO\n-\n"}""")
+        }
+        val c = PainelClient(key, f)
+        val r = c.roteiros().single()
+        assertEquals("Jejum e insulina · Cuco", r.linha); assertEquals(321L, r.tamanho)
+        val t = c.roteiro(r.id)
+        assertEquals(PainelContract.BASE + "teleprompter/" + id, f.calls.last().second) // id hex: nada a codificar
+        assertEquals(r.versao, t.versao)
+        assertTrue(t.texto.startsWith("STORY\n-\nCORTE"))
+    }
+
     @Test fun semChave401EIdInvalido() {
         val f = Fake { _, _, _ -> json(401, "") }
         try { PainelClient(key, f).roteiros(); fail() } catch (e: PainelException) { assertEquals(401, e.code); assertEquals("Chave inválida ou revogada.", e.message) }

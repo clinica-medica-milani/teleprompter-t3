@@ -2,7 +2,8 @@
 
 App Android (Kotlin + Jetpack Compose + `PrompterView` própria com `Choreographer`/`StaticLayout`) feito sob medida para o
 Dr. Caetano Milani usar no **Desview T3** (tela atrás do vidro + controle Bluetooth HID). Repositório: `drcaetanomilani/teleprompter-t3`.
-Estado atual e pendências: ver **CONTINUAR.md**.
+Estado atual e pendências: ver **CONTINUAR.md**. Formato e biblioteca do teleprompter no Painel (só leitura):
+`/workspace/aprovacoes-2026-12-09/deploy-main/functions/shared/teleprompter.js` (`tpValidar`) e `functions/teleprompter-biblioteca.js`.
 
 ## Regras de trabalho (sempre)
 - **Segredos:** nunca abrir, imprimir, copiar ou commitar `signing.properties`, `*.jks`/keystore ou senhas. A assinatura vem só da

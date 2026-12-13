@@ -54,16 +54,20 @@ object RoteiroFormato {
     const val VAZIO_ROTULO = "—"
     fun rotuloTake(n: Int) = "Take " + n
 
+    /**
+     * Mesma comparação do Painel (functions/shared/teleprompter.js, tpTitulo + pjPlain): sem acento, sem caixa, e
+     * tudo que não é letra ou dígito é ignorado ("Pré-Vídeo:", "PRE VIDEO", "--- CORTE ---" valem; "PRE 2 VIDEO" não).
+     */
     private fun chave(linha: String): String =
         Normalizer.normalize(linha, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
-            .uppercase().filter { it in 'A'..'Z' }
+            .uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }
 
     /** Nome canônico da seção se a linha (inteira) for um cabeçalho; senão null. */
     fun secao(linha: String): String? {
         val t = linha.trim()
-        if (t.isEmpty() || t.length > 24) return null
+        if (t.isEmpty()) return null
         return when (chave(t)) {
-            "STORY", "STORIES" -> STORY
+            "STORY" -> STORY
             "PREVIDEO" -> PRE_VIDEO
             "VIDEO" -> VIDEO
             "POSVIDEO" -> POS_VIDEO
@@ -74,7 +78,7 @@ object RoteiroFormato {
     /** A linha (inteira) é um CORTE? Aceita "CORTE", "corte", "Corte:", "--- CORTE ---". */
     fun isCorte(linha: String): Boolean {
         val t = linha.trim()
-        return t.isNotEmpty() && t.length <= 24 && chave(t) == "CORTE"
+        return t.isNotEmpty() && chave(t) == "CORTE"
     }
 
     /** "-" sozinho (ou "—"/"–") = seção ainda sem texto. */

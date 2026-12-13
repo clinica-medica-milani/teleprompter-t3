@@ -4,6 +4,16 @@ App Android de Teleprompter dedicado para o **Desview T3** (celular com tela AMO
 
 Feito sob medida para o Dr. Caetano Milani, substituindo o app oficial (com anúncios, tela que apaga e ajustes travados).
 
+## Novidades da v0.4.0 (biblioteca central de roteiros, tela inicial com artes e configuração por roteiro)
+
+- **Painel (biblioteca central, PR #89 do Painel):** só `GET teleprompter` (`{"roteiros":[{id, titulo, projeto, numero, espacoId, espacoNome, clienteId, clienteNome, versao, atualizadoEm, tamanho}]}`) e `GET teleprompter/<id>` (`{id, titulo, espacoNome, clienteNome, versao, atualizadoEm, tamanho, texto}`; id = 24 hex; fora da chave = 404; sem chave = 401). Parser tolerante (`roteiros`/`itens`/array puro, campos ausentes). Removidos espaços, projetos, apelidos, `ProjetoFiltro`, `GET eu`/`projetos` e o download por Range.
+- **Lista única** `"<titulo> · <espacoNome>"` (tela ☁): desatualizados e não baixados em cima; **"Baixados"** abaixo da linha cinza. `versao` baixada guardada; versão nova no Painel → aviso piscando acessível (`ui/UpdateWarning`, estático com "Remover animações") na lista, no cartão, em Gravar (parado) e nas Configurações. Saiu do Painel → cópia fica ("não está mais no Painel"). Lógica pura em `BibliotecaLogic`.
+- **Notificações** sem Firebase: `RoteirosWorker` (WorkManager, 1 h, com rede) + consulta ao abrir o app; "Roteiro atualizado: título · equipe" e "Roteiro novo: …", sem repetir; `POST_NOTIFICATIONS` pedido com explicação antes (Android 13+).
+- **Formato do Painel** (`core/RoteiroFormato`, mesma comparação de títulos do `tpValidar` do Painel): STORY/PRÉ-VÍDEO/VÍDEO/PÓS-VÍDEO como rótulos discretos, CORTE como faixa centralizada, takes `//` → rótulo "Take N" + linha em branco (o `//` não aparece), `-` → "—". B volta ao take/seção/corte. Formato antigo inalterado.
+- **Tela inicial:** barra fixa com artes CALIBRAR CONTROLE · + NOVO TEXTO · TELEPROMPTER (padrão) + ícones ☁ Painel, 🔧 Diagnóstico, ?; cartões com grade 2x2 GRAVAR · TELEPROMPTER / EDITAR TEXTO · APAGAR (artes WebP 540×360 em `res/drawable-nodpi`, ≥ 48 dp, contentDescription).
+- **Configuração por roteiro** (`core/ConfigRoteiro`): padrão = chaves de sempre (migração automática); ajuste = JSON por id; só quem nunca foi ajustado segue o padrão; "Voltar ao padrão". EDITAR TEXTO em cópia do Painel muda só o celular.
+- 150 testes JVM.
+
 ## Novidades da v0.3.6 (parceiros pelo nome e só projetos em desenvolvimento)
 
 - Depende do Painel com o PR #88 (em produção, tag `publicado-2026-12-13l`), que acrescentou campos sem quebrar a API antiga:
