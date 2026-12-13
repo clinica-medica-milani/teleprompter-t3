@@ -1,39 +1,35 @@
 # CONTINUAR — Teleprompter T3 (estado em 13/12/2026)
 
 ## Onde estamos
-- **Versão publicada: v0.3.6** (versionCode 11) — GitHub Release "Latest", commit `95a08c0` na `main`, tag `v0.3.6`.
-  APK: https://github.com/drcaetanomilani/teleprompter-t3/releases/download/v0.3.6/teleprompter-t3-v0.3.6.apk (1.183.563 bytes),
-  cópia em `/workspace/teleprompter-desview/releases/` com `notes-v0.3.6.md`.
-- Assinatura conferida (SHA-256 `8b05f947…4e4c847`). **140 testes JVM, 0 falhas.**
-- Como compilar/assinar/publicar: ver **CLAUDE.md**.
+- **Publicada: v0.3.6** (versionCode 11) — Release "Latest", tag `v0.3.6`.
+- **Em andamento: v0.4.0** (versionCode 12) — **FASE A concluída: commit LOCAL na `main`, sem push/tag/release.**
+  Testes JVM: **147, 0 falhas**; `assembleDebug` OK; release sem assinatura medido em ~1,42 MB.
+- **FASE B (aguardando aviso de que o Painel novo está no ar):** conferir o contrato real de `GET teleprompter` e
+  `GET teleprompter/<id>` (nome do campo da lista, formato do `id`, `versao` igual na lista e no conteúdo), ajustar se
+  preciso, build release assinado, notes-v0.4.0.md, README "Novidades da v0.4.0", push, tag, Release, curl 200.
 
-## Histórico curto das versões
-- v0.3.0 gestos (pinça letra/margem, linha guia), Configurações com prévia 60% + divisória, Fase 3 painel somente leitura + cache offline.
-- v0.3.1 espelho H/V por deslize direcional idempotente.
-- v0.3.2 correção do arraste da linha guia (congelava) + faixa 5–95%.
-- v0.3.3 toque = Play/Pausa em Gravar, engrenagem ⚙, Configurações completas na mesma Activity, Sair volta à origem.
-- v0.3.4 segurar ~350 ms + arrastar = mover texto (arraste direto mantém os 4 espelhos — decisão do Dr. Caetano após correção).
-- v0.3.5 botão Guia "?" (tela inicial e Configurações) + guia completo (`core/AppGuide.kt`); Configurações sem faixas de dicas.
-- v0.3.6 parceiros pelo nome (`GET eu` → `espacos[].nome`; apelido > nome real > "Espaço N · id") e só projetos em
-  desenvolvimento (`ProjetoFiltro`: tipo vídeo/vazio E `aprovado != true` E `temCru != true`; campo ausente = aparece).
-  Depende do Painel PR #88 (tag `publicado-2026-12-13l`).
+## v0.4.0 — o que mudou
+- Biblioteca do Painel: lista ÚNICA (`GET teleprompter`, tolerante a `roteiros`/`itens`/array puro e campos ausentes);
+  removidos espaços/projetos/apelidos/`ProjetoFiltro`/`GET eu`/`projetos`/download por Range. Prefs antigas limpas (schema 2).
+- Baixados (linha cinza), versão guardada; desatualizado volta para cima com aviso PISCANDO (fundo pulsa; estático com
+  "Remover animações"; contentDescription + liveRegion) na lista do Painel, no cartão da tela principal, em Gravar
+  (só parado, embaixo) e nas Configurações. Roteiro removido do Painel: cópia fica, selo "não está mais no Painel".
+- Notificações: WorkManager periódico 1 h (rede) + ao abrir o app; "Roteiro atualizado: <título> · <equipe>" e
+  "Roteiro novo: …" (1ª consulta só memoriza; não repete a mesma versão). POST_NOTIFICATIONS com explicação antes (1 vez).
+- Formato novo no teleprompter (`core/RoteiroFormato`): `//` NÃO aparece → vira rótulo discreto "Take N" + linha em
+  branco entre takes; B (curto) volta ao início de take/seção/corte.
+- Adendo 2: tela principal com barra fixa de artes + cartões 2x2; configuração por roteiro (padrão x ajuste);
+  EDITAR TEXTO também nas cópias do Painel (só local, selo "editado no celular"; baixar de novo substitui).
+  Cópias baixadas pela v0.3.x continuam abrindo (marcadas "não está mais no Painel").
 
 ## Decisões em vigor
-- Espelho V CONTINUA no gesto direto (↓ normal, ↑ ligado); mover texto só com "carregar o dedo" (~350 ms).
-- App só GET no painel; nunca `GET guia`. Chave cifrada no Keystore. Cache offline separado dos textos avulsos.
-- Guia "?" é camada Compose por cima (controle ignorado enquanto aberto; Voltar fecha só o guia).
-- Projetos fora do filtro somem da lista, mas roteiros já baixados permanecem no celular.
+- Espelho V CONTINUA no gesto direto; mover texto só com "carregar o dedo" (~350 ms).
+- App só GET no painel; nunca `GET guia`. Chave cifrada no Keystore.
+- Ajuste feito DURANTE a gravação de um roteiro (pinça, espelho, guia, velocidade) vale só para aquele roteiro e o
+  torna "config. própria". Na tela PADRÃO (TELEPROMPTER da barra) a prévia usa o texto de exemplo.
 
 ## Pendências / pontos de atenção
-- **Nada foi validado em aparelho real nem com chave `pa_` real** (sem chave disponível): conferir no T3 — esfera do "?",
-  gestos (pinça, guia, espelhos, mover texto), ida/volta Gravar↔Configurações mantendo a posição, nomes dos parceiros
-  (exige tocar "Testar conexão" uma vez) e o filtro de projetos.
-- **Efeito colateral no painel:** abrir um projeto no app chama `GET projetos/<nome>`, que no servidor pode converter o
-  teleprompter para .txt, criar a tarefa `confirmar_roteiro_gravacao` e congelar os selos do projeto. Informado ao Dr. Caetano;
-  sem decisão ainda. Possível melhoria futura no painel: rota leve só com `arquivos.roteiros` sem efeitos.
-- `GET eu` sem chave responde 401 (conferido em 13/12/2026).
-
-## Próximos passos sugeridos
-1. Teste de campo da v0.3.6 no Desview T3 com a chave real e coletar ajustes do Dr. Caetano.
-2. Decidir sobre os efeitos colaterais do `GET projetos/<nome>` (rota leve no painel, feita por quem cuida do painel).
-3. Seguir o fluxo padrão de release do CLAUDE.md para a próxima versão (v0.3.7 / versionCode 12).
+- **Nada validado em aparelho real** nem com chave `pa_` real: conferir no T3 as artes (retrato/paisagem), a grade 2x2,
+  o aviso piscando, a notificação (Android 13+ pede permissão), o formato novo rolando e o B nos takes.
+- Contrato da API novo ainda NÃO conferido no servidor (Fase B). Id do roteiro aceito: `[A-Za-z0-9_.:-]{1,200}`.
+- Worker não tem teste instrumentado (só a lógica pura `BibliotecaLogic.avisos` / `PainelSync.consultar`).

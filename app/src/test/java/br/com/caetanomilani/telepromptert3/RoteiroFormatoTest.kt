@@ -1,0 +1,120 @@
+package br.com.caetanomilani.telepromptert3
+
+import br.com.caetanomilani.telepromptert3.core.Animacoes
+import br.com.caetanomilani.telepromptert3.core.RoteiroFormato
+import br.com.caetanomilani.telepromptert3.core.RoteiroFormato.Tipo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RoteiroFormatoTest {
+
+    private fun trechos(r: RoteiroFormato.Resultado, t: Tipo) = r.trechos.filter { it.tipo == t }.map { r.texto.substring(it.inicio, it.fim) }
+
+    private val completo = """
+STORY
+-
+CORTE
+PRÉ-VÍDEO
+-
+CORTE
+VÍDEO
+Jejum não é passar fome. //
+Quando você come, a insulina sobe
+e o corpo guarda energia. //
+CORTE
+PÓS-VÍDEO
+-
+""".trimStart()
+
+    @Test fun formatoCompletoComSecoesVaziasEmTraco() {
+        val r = RoteiroFormato.ler(completo)
+        assertTrue(r.formatoNovo)
+        assertEquals(listOf("STORY", "PRÉ-VÍDEO", "VÍDEO", "PÓS-VÍDEO"), trechos(r, Tipo.SECAO))
+        assertEquals(3, trechos(r, Tipo.CORTE).size)
+        assertTrue(trechos(r, Tipo.CORTE).all { it == RoteiroFormato.CORTE_ROTULO })
+        // "-" = seção sem texto: aparece um traço discreto, sem erro
+        assertEquals(listOf("—", "—", "—"), trechos(r, Tipo.VAZIO))
+        assertFalse(r.texto.lines().any { it.trim() == "-" })
+        assertEquals(listOf("Take 1", "Take 2"), trechos(r, Tipo.TAKE))
+        // o "//" não aparece
+        assertFalse(r.texto.contains("//"))
+        assertTrue(r.texto.contains("Quando você come, a insulina sobe\ne o corpo guarda energia."))
+    }
+
+    @Test fun espacoVisivelEntreTakes() {
+        val r = RoteiroFormato.ler("VÍDEO\nPrimeiro take //\nSegundo take //\n")
+        assertEquals("VÍDEO\nTake 1\nPrimeiro take\n\nTake 2\nSegundo take", r.texto)
+    }
+
+    @Test fun soVideoComoHoje() {
+        // Adendo do Dr. Caetano: por enquanto só existe VÍDEO; as outras seções vêm só com "-".
+        val r = RoteiroFormato.ler("STORY\n-\nCORTE\nPRÉ-VÍDEO\n-\nCORTE\nVÍDEO\nTexto do take. //\nCORTE\nPÓS-VÍDEO\n-")
+        assertTrue(r.formatoNovo)
+        assertEquals(listOf("Take 1"), trechos(r, Tipo.TAKE))
+        assertTrue(r.texto.contains("Texto do take."))
+        assertTrue(r.texto.endsWith("PÓS-VÍDEO\n—"))
+    }
+
+    @Test fun variacoesSemAcentoECaixa() {
+        val r = RoteiroFormato.ler("story\n-\ncorte\npre-video:\nOi\nCorte\nVideo\nA //\n--- CORTE ---\nPos Video\n-")
+        assertEquals(listOf("STORY", "PRÉ-VÍDEO", "VÍDEO", "PÓS-VÍDEO"), trechos(r, Tipo.SECAO))
+        assertEquals(3, trechos(r, Tipo.CORTE).size)
+        assertTrue(r.texto.contains("Oi"))
+        assertEquals("PRÉ-VÍDEO", RoteiroFormato.secao("  Pré Vídeo  "))
+        assertEquals("PÓS-VÍDEO", RoteiroFormato.secao("PÓS-VÍDEO:"))
+        assertEquals(null, RoteiroFormato.secao("Vídeo sobre o sono"))
+        assertFalse(RoteiroFormato.isCorte("Corte de cabelo"))
+    }
+
+    @Test fun inicioParaVoltarAoTake() {
+        val r = RoteiroFormato.ler(completo)
+        val alvos = r.inicios.map { i -> r.texto.substring(i).lineSequence().first() }
+        assertEquals(
+            listOf("STORY", RoteiroFormato.CORTE_ROTULO, "PRÉ-VÍDEO", RoteiroFormato.CORTE_ROTULO, "VÍDEO", "Take 1", "Take 2", RoteiroFormato.CORTE_ROTULO, "PÓS-VÍDEO"),
+            alvos,
+        )
+        assertEquals(r.inicios.sorted(), r.inicios)
+    }
+
+    @Test fun takesComTextoDepoisDoUltimoMarcadorEMarcadorSozinho() {
+        val r = RoteiroFormato.ler("VÍDEO\nUm\n//\n\nDois //\nTrês sem marca")
+        assertEquals(listOf("Take 1", "Take 2", "Take 3"), trechos(r, Tipo.TAKE))
+        assertTrue(r.texto.contains("Take 3\nTrês sem marca"))
+    }
+
+    @Test fun videoSemMarcadorFicaComoTexto() {
+        val r = RoteiroFormato.ler("VÍDEO\nTexto corrido\nsem barras")
+        assertTrue(trechos(r, Tipo.TAKE).isEmpty())
+        assertEquals("VÍDEO\nTexto corrido\nsem barras", r.texto)
+    }
+
+    @Test fun formatoAntigoAbreComoAntes() {
+        val antigo = "TAKE 1\nOlá! Vídeo sobre sono.\nCORTE\nTAKE 2\nfim // com barras no meio"
+        val r = RoteiroFormato.ler(antigo)
+        assertFalse(r.formatoNovo)
+        assertEquals(antigo, r.texto) // texto intacto
+        assertEquals(listOf("TAKE 1", "CORTE", "TAKE 2"), trechos(r, Tipo.MARCADOR_ANTIGO))
+        assertEquals(3, r.inicios.size)
+        // texto qualquer, vazio e com \r\n
+        assertEquals("a\nb", RoteiroFormato.ler("a\r\nb").texto)
+        assertEquals("", RoteiroFormato.ler("").texto)
+        assertFalse(RoteiroFormato.ler("Olá\nVÍDEO\nx //").formatoNovo) // só vale se COMEÇA por uma seção
+    }
+
+    @Test fun trechosDentroDoTexto() {
+        for (t in listOf(completo, "VÍDEO", "STORY\n", "VÍDEO\n//\n//", "CORTE")) {
+            val r = RoteiroFormato.ler(t)
+            r.trechos.forEach { assertTrue(it.inicio >= 0 && it.fim <= r.texto.length && it.fim > it.inicio) }
+            r.inicios.forEach { assertTrue(it in 0..r.texto.length) }
+        }
+    }
+
+    @Test fun avisoRespeitaRemoverAnimacoes() {
+        assertTrue(Animacoes.ligadas(1f))
+        assertTrue(Animacoes.ligadas(0.5f))
+        assertTrue(Animacoes.ligadas(null))
+        assertFalse(Animacoes.ligadas(0f))
+    }
+}

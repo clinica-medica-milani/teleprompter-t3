@@ -5,6 +5,7 @@ import br.com.caetanomilani.telepromptert3.controller.BindingMap
 import br.com.caetanomilani.telepromptert3.controller.ControllerBinding
 import br.com.caetanomilani.telepromptert3.controller.KeyNames
 import br.com.caetanomilani.telepromptert3.controller.PrompterAction
+import br.com.caetanomilani.telepromptert3.painel.BibliotecaLogic
 
 /**
  * Conteúdo do Guia (botão "?") — o MESMO na tela inicial e nas Configurações.
@@ -46,7 +47,9 @@ object AppGuide {
             listOf(
                 "Engrenagem ⚙ no canto superior esquerdo em Gravar: pausa e abre as Configurações mantendo exatamente o ponto do texto. \"Sair\" (ou o Voltar do celular) volta para a tela de onde você veio: para Gravar, se veio de lá; para a lista, se abriu pela tela inicial.",
                 "Nas Configurações, a prévia ao vivo fica em cima e os ajustes embaixo. A barrinha do meio pode ser arrastada para aumentar ou diminuir a prévia (" + SplitMath.MIN_PCT + "% a " + SplitMath.MAX_PCT + "% da tela).",
-                "Velocidade: de 1 a 100. Pelo controle ela muda de " + SpeedControl.STEP + " em " + SpeedControl.STEP + " e vira o novo padrão.",
+                "Cada roteiro tem a SUA configuração (velocidade, letra, margens, espelhos, linha guia, brilho, contagem, orientação). O botão TELEPROMPTER do cartão do roteiro abre a configuração DAQUELE roteiro; o TELEPROMPTER da barra de cima abre a configuração PADRÃO.",
+                "Padrão x ajuste: todo roteiro novo (baixado ou criado à mão) nasce seguindo o padrão. Ao ajustar qualquer coisa nele (nas Configurações dele, na pinça, no espelho, na linha guia ou na velocidade pelo controle durante a gravação dele), ele passa a ter configuração própria (selo \"config. própria\") e não muda mais quando o padrão ou outro roteiro muda. Mudar o padrão só afeta os roteiros que nunca foram ajustados (selo \"segue o padrão\"). Nas Configurações do roteiro há \"Voltar ao padrão\".",
+                "Velocidade: de 1 a 100. Pelo controle ela muda de " + SpeedControl.STEP + " em " + SpeedControl.STEP + " e fica salva na configuração do roteiro.",
                 "Tamanho da letra e margens laterais: deixam a leitura confortável no vidro.",
                 "Espelho horizontal (ligado por padrão, para o vidro do T3) e Espelho vertical: invertem só o texto.",
                 "Linha guia: liga ou desliga e escolhe a altura da linha de leitura. O texto na linha fica mais forte; o já lido e o ainda não lido ficam mais fracos (ajustável).",
@@ -68,14 +71,17 @@ object AppGuide {
         Section(
             "Roteiros do Painel (nuvem) e roteiros locais",
             listOf(
-                "Textos avulsos: \"+ Novo texto\" na tela inicial. Ficam só neste celular e podem ser editados ou excluídos.",
-                "Roteiros do Painel: toque em \"Painel (somente leitura)\" na tela inicial e cole uma vez a chave do agente (começa com pa_). Ela fica guardada cifrada no celular e nunca aparece inteira. Use \"Testar conexão\" para conferir.",
-                "Para obter a chave: no painel, Configurações → Agente IA → no agente do teleprompter, \"Gerar chave\", escolha o(s) espaço(s) e copie a chave pa_… (ela aparece uma vez só).",
-                "Os parceiros (Cuco, Rochinha…) aparecem pelo nome que vem do painel. Se você der um apelido, o apelido tem prioridade; se o painel não informar o nome, aparece \"Espaço 1, 2…\" com o código.",
-                "Só aparecem projetos em desenvolvimento: de vídeo, sem aprovação e sem vídeo cru. Projeto aprovado ou que já recebeu o vídeo cru não precisa mais do teleprompter e some da lista.",
-                "Para baixar: escolha o parceiro, o projeto e o arquivo teleprompter….txt e toque em \"Baixar\". Ele aparece na seção \"Do painel\" (selo offline) e funciona sem internet — e continua no celular mesmo depois que o projeto sair da lista.",
-                "\"Verificar atualizações\" confere se o roteiro mudou no painel; se mudou, aparece \"Atualização disponível\" e o botão \"Atualizar\". Sem internet, o app usa a cópia salva.",
-                "O app só LÊ o painel: nada é alterado lá. \"Remover do celular\" apaga só a cópia deste aparelho. Roteiros do painel não são editados no app.",
+                "Tela inicial: no alto, fixos, os botões CALIBRAR CONTROLE, + NOVO TEXTO e TELEPROMPTER (configuração padrão) e os ícones pequenos ☁ (Roteiros do Painel), 🔧 (Diagnóstico) e ?. Embaixo, cada roteiro tem 4 botões: GRAVAR e TELEPROMPTER (em cima), EDITAR TEXTO e APAGAR (embaixo). APAGAR sempre pede confirmação.",
+                "Textos à mão: \"+ NOVO TEXTO\" cria um roteiro só neste celular (seção \"Meus textos\"). Roteiros baixados do Painel ficam na seção \"Do Painel\"; EDITAR TEXTO neles muda só a cópia deste celular (selo \"editado no celular\").",
+                "Roteiros do Painel: toque no ícone ☁ (Roteiros do Painel) no alto da tela inicial e cole uma vez a chave do agente (começa com pa_). Ela fica guardada cifrada no celular e nunca aparece inteira. Use \"Testar conexão\" para conferir; \"Trocar chave\" e \"Apagar chave\" também ficam ali.",
+                "Para obter a chave: no painel, Configurações → Agente IA → no agente do teleprompter, \"Gerar chave\" e copie a chave pa_… (ela aparece uma vez só).",
+                "Lista única: não precisa escolher parceiro nem projeto. Cada roteiro aparece numa linha com o título e a equipe, por exemplo \"Jejum e insulina · Cuco\". Toque em \"Baixar\" e ele funciona sem internet.",
+                "Os que ainda não foram baixados ficam em cima. Depois de baixar, o roteiro desce para baixo da linha cinza \"Baixados\", onde dá para Gravar ou \"Baixar de novo\". Na tela inicial ele aparece na seção \"Do Painel\" com os 4 botões.",
+                "Roteiro atualizado: se o texto mudar no Painel depois que você baixou, ele volta para cima com um aviso piscando \"" + BibliotecaLogic.AVISO + "\". O mesmo aviso aparece na tela inicial, nas Configurações e em Gravar (com o texto parado). Toque em \"Baixar nova versão\".",
+                "Notificações: o app confere o Painel ao abrir, mais ou menos a cada 1 hora (com internet) e quando você toca em \"Verificar atualizações\" na tela inicial, e avisa \"Roteiro atualizado: título · equipe\" ou \"Roteiro novo\". Na primeira vez, o app explica e o Android pede a sua permissão; se você não permitir, os avisos continuam dentro do app. Com \"Remover animações\" ligado no Android, o aviso fica parado em vez de piscar.",
+                "Quando o projeto é aprovado ou apagado no Painel, o roteiro sai da lista, mas a cópia baixada continua no celular, marcada \"não está mais no Painel\". Sem internet, o app usa as cópias salvas.",
+                "Formato do roteiro: as partes STORY, PRÉ-VÍDEO, VÍDEO e PÓS-VÍDEO aparecem como títulos pequenos e cada CORTE como uma faixa \"" + RoteiroFormato.CORTE_ROTULO + "\". No VÍDEO, cada take terminado em // aparece separado, com um rótulo discreto \"Take 1\", \"Take 2\"… e um espaço entre eles (o // em si não aparece). Parte ainda sem texto (só \"-\") aparece com um traço \"—\" e o texto simplesmente passa por ela. O botão B (toque curto) volta ao início do take, da parte ou do corte atual. Textos no formato antigo abrem como sempre.",
+                "O app só LÊ o painel: nada é alterado lá. APAGAR num roteiro do Painel tira só a cópia deste aparelho, e EDITAR TEXTO muda só essa cópia.",
             ),
         ),
     )

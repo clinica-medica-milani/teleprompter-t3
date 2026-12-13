@@ -44,23 +44,43 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Alignment
+import android.content.res.Configuration
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import br.com.caetanomilani.telepromptert3.ui.ArtButton
 import br.com.caetanomilani.telepromptert3.data.Script
 import br.com.caetanomilani.telepromptert3.painel.CachedScript
 import br.com.caetanomilani.telepromptert3.painel.Painel
 import br.com.caetanomilani.telepromptert3.painel.PainelException
 import br.com.caetanomilani.telepromptert3.painel.PainelSync
-import br.com.caetanomilani.telepromptert3.painel.UpdateState
+import br.com.caetanomilani.telepromptert3.painel.BibliotecaLogic
+import br.com.caetanomilani.telepromptert3.painel.KeyVault
+import br.com.caetanomilani.telepromptert3.painel.PainelPrefs
+import br.com.caetanomilani.telepromptert3.painel.RoteirosWorker
+import br.com.caetanomilani.telepromptert3.ui.UpdateWarning
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import br.com.caetanomilani.telepromptert3.data.ScriptStore
 import br.com.caetanomilani.telepromptert3.prompter.PrompterActivity
 import br.com.caetanomilani.telepromptert3.ui.Amber
 import br.com.caetanomilani.telepromptert3.ui.BigButton
-import br.com.caetanomilani.telepromptert3.ui.Blue
 import br.com.caetanomilani.telepromptert3.ui.Dim
 import br.com.caetanomilani.telepromptert3.ui.Gray
 import br.com.caetanomilani.telepromptert3.ui.Green
-import br.com.caetanomilani.telepromptert3.ui.Red
 import br.com.caetanomilani.telepromptert3.ui.GuideOverlay
 import br.com.caetanomilani.telepromptert3.ui.HelpButton
 import br.com.caetanomilani.telepromptert3.ui.T3Theme
@@ -74,7 +94,8 @@ import java.util.Locale
 /** Tela inicial: biblioteca de textos avulsos guardados só no celular (offline). */
 class MainActivity : ComponentActivity() {
 
-    private data class Editing(val id: String?, val title: String, val body: String)
+    /** [painelId] != null = cópia de um roteiro do Painel (título fixo; só o texto deste celular muda). */
+    private data class Editing(val id: String?, val painelId: String?, val title: String, val body: String)
 
     private lateinit var store: ScriptStore
     private val scripts = mutableStateListOf<Script>()
@@ -85,16 +106,26 @@ class MainActivity : ComponentActivity() {
     // Roteiros do painel (cache offline, somente leitura) — separados dos textos avulsos.
     private val painelItems = mutableStateListOf<CachedScript>()
     private var removingPainel by mutableStateOf<CachedScript?>(null)
+    /** Ids de roteiros com configuração própria (selo "config. própria" x "segue o padrão"). */
+    private var ajustados by mutableStateOf<Set<String>>(emptySet())
     private var painelBusy by mutableStateOf(false)
     private var painelMsg by mutableStateOf("")
     private val io: ExecutorService = Executors.newSingleThreadExecutor()
     private val dateFmt = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR"))
+    /** Explicação antes de pedir a permissão de notificações (Android 13+). */
+    private var askNotif by mutableStateOf(false)
+    private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        painelMsg = if (ok) "Notificações ligadas ✓ Você será avisado quando um roteiro mudar no Painel."
+        else "Sem notificações: os avisos de roteiro atualizado continuam aparecendo dentro do app."
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(AColor.BLACK), SystemBarStyle.dark(AColor.BLACK))
         super.onCreate(savedInstanceState)
         store = ScriptStore(this)
         scripts.addAll(store.ensureSample(this))
+        // Consulta periódica (1 h, com internet) só quando há chave do painel.
+        if (KeyVault(this).hasKey()) RoteirosWorker.agendar(this)
         setContent {
             T3Theme {
                 Box(Modifier.fillMaxSize()) {
@@ -109,54 +140,83 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() { super.onResume(); reload() }
+    override fun onResume() {
+        super.onResume(); reload()
+        if (KeyVault(this).hasKey()) {
+            maybeAskNotifications()
+            // Ao abrir o app: confere a lista do Painel (no máximo a cada 2 min) e notifica atualizações/novos.
+            val pp = PainelPrefs(this)
+            val now = System.currentTimeMillis()
+            if (now - pp.lastCheck() > AUTO_CHECK_MS) { pp.setLastCheck(now); checkUpdates(auto = true) }
+        }
+    }
 
+    private fun maybeAskNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || PainelPrefs(this).notifAsked()) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        askNotif = true
+    }
+
+    /** Baixados do Painel: desatualizados primeiro, depois os mais recentes. */
     private fun reload() {
         scripts.clear(); scripts.addAll(store.load())
-        painelItems.clear(); painelItems.addAll(Painel.cacheStore(this).list())
+        val l = Painel.cacheStore(this).list()
+        painelItems.clear(); painelItems.addAll(l.filter { it.desatualizado } + l.filterNot { it.desatualizado })
+        val cfg = Prefs(this).configs()
+        ajustados = (scripts.map { it.id } + l.map { it.scriptId }).filter { cfg.ajustado(it) }.toSet()
     }
 
     override fun onDestroy() { io.shutdownNow(); super.onDestroy() }
 
-    /** Relista os projetos no painel e compara o md5 de cada roteiro baixado. Sem internet: usa o cache. */
-    private fun checkUpdates() {
+    private companion object { const val AUTO_CHECK_MS = 2 * 60_000L }
+
+    /**
+     * Consulta a lista do Painel (GET teleprompter), marca as cópias desatualizadas / fora do Painel e mostra as
+     * notificações. Sem internet: usa as cópias salvas. [auto] = consulta silenciosa ao abrir o app.
+     */
+    private fun checkUpdates(auto: Boolean = false) {
         if (painelBusy) return
-        painelBusy = true; painelMsg = "Verificando atualizações no painel…"
+        painelBusy = true; if (!auto) painelMsg = "Verificando atualizações no painel…"
         val ctx = applicationContext
         io.execute {
+            var importante = false // na consulta automática, só mostra a mensagem se houver novidade
             val msg = try {
-                val client = Painel.client(ctx)
-                if (client == null) "Sem chave do painel: usando as cópias salvas no celular."
+                if (Painel.client(ctx) == null) "Sem chave do painel: usando as cópias salvas no celular."
                 else {
-                    val r = PainelSync(client, Painel.cacheStore(ctx)).checkUpdates()
-                    val changed = r.count { it.state == UpdateState.CHANGED }
-                    val offline = r.count { it.state == UpdateState.OFFLINE }
-                    val missing = r.count { it.state == UpdateState.MISSING }
-                    when {
-                        r.isEmpty() -> "Nenhum roteiro do painel no celular."
-                        offline == r.size -> "Sem internet (ou painel fora do ar): usando as cópias salvas no celular."
-                        else -> (if (changed > 0) "" + changed + " com atualização disponível." else "Tudo em dia ✓") +
-                            (if (missing > 0) " " + missing + " não aparece(m) mais no painel (a cópia do celular continua)." else "") +
-                            (if (offline > 0) " " + offline + " sem resposta do painel." else "")
+                    val r = Painel.consultarENotificar(ctx)
+                    val e = r.erro
+                    if (e != null) (if (e.offline) "Sem internet (ou painel fora do ar): usando as cópias salvas no celular." else e.message ?: "Falha ao consultar o painel.")
+                    else {
+                        val locais = Painel.cacheStore(ctx).list()
+                        val velhos = locais.count { it.desatualizado }
+                        val fora = locais.count { !it.noPainel }
+                        val novos = BibliotecaLogic.montar(r.remotos, locais).topo.count { it.estado == BibliotecaLogic.Estado.NAO_BAIXADO }
+                        importante = velhos > 0 || novos > 0
+                        (if (velhos > 0) "" + velhos + " com versão nova no Painel." else "Baixados em dia ✓") +
+                            (if (novos > 0) " " + novos + " para baixar em \"Roteiros do Painel\"." else "") +
+                            (if (fora > 0) " " + fora + " não está(ão) mais no Painel (a cópia do celular continua)." else "")
                     }
                 }
-            } catch (e: PainelException) { e.message ?: "Falha ao consultar o painel." } catch (e: Exception) { "Falha ao consultar o painel." }
-            runOnUiThread { painelBusy = false; painelMsg = msg; reload() }
+            } catch (e: Exception) { "Falha ao consultar o painel." }
+            runOnUiThread {
+                painelBusy = false
+                if (!auto || importante) painelMsg = msg
+                reload()
+            }
         }
     }
 
-    /** Atualizar: baixa de novo do painel e substitui o cache. */
+    /** Baixar nova versão: baixa de novo do painel e substitui a cópia. */
     private fun updateFromPainel(c: CachedScript) {
         if (painelBusy) return
-        painelBusy = true; painelMsg = "Atualizando \"" + c.nome + "\"…"
+        painelBusy = true; painelMsg = "Baixando a nova versão de \"" + c.titulo + "\"…"
         val ctx = applicationContext
         io.execute {
             val msg = try {
-                val client = Painel.client(ctx) ?: throw PainelException("Configure a chave do painel primeiro.")
-                val det = client.projeto(c.space, c.projeto)
-                val arq = det.roteiros.firstOrNull { it.id == c.fileId } ?: throw PainelException("Este arquivo não aparece mais no projeto do painel. A cópia do celular continua.")
-                PainelSync(client, Painel.cacheStore(ctx)).download(c.space, c.projeto, arq)
-                "Atualizado ✓ \"" + c.nome + "\""
+                val store = Painel.cacheStore(ctx)
+                PainelSync(Painel.client(ctx) ?: throw PainelException("Configure a chave do painel primeiro."), store)
+                    .download(c.id, store.loadLista()?.firstOrNull { it.id == c.id })
+                "Atualizado ✓ \"" + c.linha + "\""
             } catch (e: PainelException) { e.message ?: "Falha ao atualizar." } catch (e: Exception) { "Falha ao atualizar." }
             runOnUiThread { painelBusy = false; painelMsg = msg; reload() }
         }
@@ -181,8 +241,6 @@ class MainActivity : ComponentActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    private fun open(s: Script, mode: String) = openId(s.id, mode)
-
     private fun openId(id: String, mode: String) {
         startActivity(
             Intent(this, PrompterActivity::class.java)
@@ -191,104 +249,174 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** TELEPROMPTER da barra: configuração PADRÃO (vale para roteiros novos e os nunca ajustados). */
+    private fun openDefaults() {
+        startActivity(Intent(this, PrompterActivity::class.java).putExtra(PrompterActivity.EXTRA_DEFAULTS, true))
+    }
+
+    /**
+     * Tela principal (v0.4.0):
+     * - barra superior FIXA: título + ícones pequenos (Painel ☁, Diagnóstico 🔧, Guia ?) e 3 botões-arte
+     *   CALIBRAR CONTROLE · + NOVO TEXTO · TELEPROMPTER (configuração padrão);
+     * - lista rolável: roteiros baixados do Painel e textos criados à mão, cada um com 4 botões-arte em grade 2x2:
+     *   GRAVAR · TELEPROMPTER (configuração deste roteiro) / EDITAR TEXTO · APAGAR (com confirmação).
+     */
     @Composable
     private fun Library() {
-        Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing).padding(14.dp)) {
+        val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            // ---- Barra superior fixa ----
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Teleprompter T3", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                HelpButton(size = 36.dp) { guideOpen = true }
+                Column(Modifier.weight(1f)) {
+                    Text("Teleprompter T3", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text("Versão " + appVersion(this@MainActivity), color = Dim, fontSize = 12.sp)
+                }
+                SmallIcon("☁", "Roteiros do Painel") { startActivity(Intent(this@MainActivity, PainelActivity::class.java)) }
+                SmallIcon("🔧", "Diagnóstico do controle") { startActivity(Intent(this@MainActivity, DiagnosticActivity::class.java)) }
+                HelpButton(Modifier.padding(start = 6.dp), size = 40.dp) { guideOpen = true }
             }
-            Text("Versão " + appVersion(this@MainActivity) + " · textos e roteiros salvos neste celular (funcionam offline)", color = Dim, fontSize = 13.sp)
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BigButton("Calibrar controle", Blue, Modifier.weight(1f), 15) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp).wrapContentWidth(Alignment.CenterHorizontally)
+                    .widthIn(max = if (landscape) 420.dp else 480.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ArtButton(R.drawable.btn_calibrar_controle, "Calibrar controle", Modifier.weight(1f)) {
                     startActivity(Intent(this@MainActivity, CalibrationActivity::class.java))
                 }
-                BigButton("Diagnóstico", Gray, Modifier.weight(1f), 15) {
-                    startActivity(Intent(this@MainActivity, DiagnosticActivity::class.java))
-                }
+                ArtButton(R.drawable.btn_novo_texto, "Novo texto: criar um roteiro à mão", Modifier.weight(1f)) { editing = Editing(null, null, "", "") }
+                ArtButton(R.drawable.btn_teleprompter, "Teleprompter: configuração padrão", Modifier.weight(1f)) { openDefaults() }
             }
-            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BigButton("+ Novo texto", Green, Modifier.weight(1f), 17) { editing = Editing(null, "", "") }
-                BigButton("Painel (somente leitura)", Color(0xFF4527A0), Modifier.weight(1f), 15) {
-                    startActivity(Intent(this@MainActivity, PainelActivity::class.java))
-                }
-            }
+            if (painelMsg.isNotBlank()) Text(painelMsg, color = Color(0xFFA5D6A7), fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF333333)))
+
+            // ---- Lista rolável ----
             LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 if (painelItems.isNotEmpty()) {
                     item(key = "hdr_painel") {
-                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Do painel", color = Amber, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            BigButton(if (painelBusy) "Verificando…" else "Verificar atualizações", Blue, Modifier, 14) { checkUpdates() }
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Do Painel", color = Amber, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).semantics { heading() })
+                            TextButton(onClick = { checkUpdates() }) { Text(if (painelBusy) "Verificando…" else "Verificar atualizações", color = Color(0xFF80D8FF), fontSize = 14.sp) }
                         }
-                        if (painelMsg.isNotBlank()) Text(painelMsg, color = Color(0xFFA5D6A7), fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                     }
-                    items(painelItems, key = { "p_" + it.fileId }) { c -> PainelCard(c) }
-                    item(key = "hdr_avulsos") {
-                        Text("Textos avulsos (offline)", color = Amber, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
+                    items(painelItems, key = { "p_" + it.id }) { c ->
+                        RoteiroCard(
+                            landscape, c.linha, "Baixado em " + dateFmt.format(Date(c.baixadoEm)), c.scriptId,
+                            badges = listOfNotNull(
+                                "do Painel" to Color(0xFF4527A0),
+                                if (!c.noPainel) "não está mais no Painel" to Color(0xFF555555) else null,
+                                if (c.editado) "editado no celular" to Color(0xFF6D4C41) else null,
+                            ),
+                            outdated = c.desatualizado,
+                            onUpdate = { updateFromPainel(c) },
+                            onEdit = { editing = Editing(c.id, c.id, c.linha, Painel.cacheStore(this@MainActivity).readText(c.id) ?: "") },
+                            onDelete = { removingPainel = c },
+                        )
                     }
                 }
-                if (scripts.isEmpty()) item(key = "vazio") { Text("Nenhum texto ainda. Toque em \"+ Novo texto\".", color = Dim, fontSize = 16.sp) }
+                item(key = "hdr_avulsos") {
+                    Text("Meus textos", color = Amber, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp).semantics { heading() })
+                }
+                if (scripts.isEmpty()) item(key = "vazio") { Text("Nenhum texto ainda. Toque em \"+ NOVO TEXTO\".", color = Dim, fontSize = 16.sp) }
                 items(scripts, key = { it.id }) { s ->
-                    Column(
-                        Modifier.fillMaxWidth().padding(vertical = 5.dp)
-                            .background(Color(0xFF141414), RoundedCornerShape(14.dp)).padding(14.dp)
-                    ) {
-                        Text(s.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(s.body.replace('\n', ' ').take(140), color = Dim, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("Atualizado em " + dateFmt.format(Date(s.updatedAt)), color = Color(0xFF808080), fontSize = 12.sp)
-                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            BigButton("▶ Gravar", Green, Modifier.weight(1f), 17) { open(s, PrompterActivity.MODE_RECORD) }
-                            BigButton("⚙ Configurações", Blue, Modifier.weight(1f), 15) { open(s, PrompterActivity.MODE_SETTINGS) }
-                        }
-                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            BigButton("✎ Editar", Gray, Modifier.weight(1f), 15) { editing = Editing(s.id, s.title, s.body) }
-                            BigButton("🗑 Excluir", Red, Modifier.weight(1f), 15) { deleting = s }
-                        }
-                    }
+                    RoteiroCard(
+                        landscape, s.title, "Atualizado em " + dateFmt.format(Date(s.updatedAt)), s.id,
+                        badges = emptyList(), preview = s.body.replace('\n', ' ').take(140),
+                        onEdit = { editing = Editing(s.id, null, s.title, s.body) },
+                        onDelete = { deleting = s },
+                    )
                 }
             }
         }
         removingPainel?.let { c ->
             AlertDialog(
                 onDismissRequest = { removingPainel = null },
-                title = { Text("Remover do celular?") },
-                text = { Text("\"" + c.nome + "\" sai só deste celular. Nada é apagado no painel; dá para baixar de novo depois.") },
-                confirmButton = { TextButton(onClick = { Painel.cacheStore(this).remove(c.fileId); removingPainel = null; reload() }) { Text("Remover", color = Color(0xFFFF8A80)) } },
+                title = { Text("Apagar do celular?") },
+                text = { Text("\"" + c.linha + "\" sai só deste celular, junto com a configuração dele. Nada é apagado no Painel" + (if (c.noPainel) "; dá para baixar de novo depois." else ". Atenção: ele não está mais no Painel, então não dá para baixar de novo.")) },
+                confirmButton = { TextButton(onClick = {
+                    Painel.cacheStore(this).remove(c.id); Prefs(this).configs().esquecer(c.scriptId); removingPainel = null; reload()
+                }) { Text("Apagar", color = Color(0xFFFF8A80)) } },
                 dismissButton = { TextButton(onClick = { removingPainel = null }) { Text("Cancelar") } },
             )
         }
+        if (askNotif) AlertDialog(
+            onDismissRequest = { askNotif = false; PainelPrefs(this).setNotifAsked() },
+            title = { Text("Avisos de roteiro atualizado") },
+            text = { Text("Quer receber um aviso no celular quando um roteiro do Painel mudar (ou quando chegar um roteiro novo)? Assim você não grava com o texto velho. Na próxima tela, o Android vai pedir a sua permissão.") },
+            confirmButton = { TextButton(onClick = {
+                askNotif = false; PainelPrefs(this).setNotifAsked()
+                notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }) { Text("Continuar") } },
+            dismissButton = { TextButton(onClick = { askNotif = false; PainelPrefs(this).setNotifAsked() }) { Text("Agora não") } },
+        )
         deleting?.let { s ->
             AlertDialog(
                 onDismissRequest = { deleting = null },
-                title = { Text("Excluir texto?") },
-                text = { Text("\"" + s.title + "\" será apagado deste celular.") },
-                confirmButton = { TextButton(onClick = { store.delete(s.id); deleting = null; reload() }) { Text("Excluir", color = Color(0xFFFF8A80)) } },
+                title = { Text("Apagar texto?") },
+                text = { Text("\"" + s.title + "\" e a configuração dele serão apagados deste celular.") },
+                confirmButton = { TextButton(onClick = { store.delete(s.id); Prefs(this).configs().esquecer(s.id); deleting = null; reload() }) { Text("Apagar", color = Color(0xFFFF8A80)) } },
                 dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancelar") } },
             )
         }
     }
 
-    /** Cartão de um roteiro do painel: somente leitura (sem Editar), selo "offline". */
+    /** Ícone pequeno (48 dp de área de toque) da barra superior. */
     @Composable
-    private fun PainelCard(c: CachedScript) {
-        Column(
-            Modifier.fillMaxWidth().padding(vertical = 5.dp)
-                .background(Color(0xFF14121C), RoundedCornerShape(14.dp)).padding(14.dp)
-        ) {
+    private fun SmallIcon(symbol: String, description: String, onClick: () -> Unit) {
+        Box(
+            Modifier.padding(start = 4.dp).size(48.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1C1C28))
+                .clickable(role = Role.Button, onClickLabel = description) { onClick() }
+                .semantics { contentDescription = description },
+            contentAlignment = Alignment.Center,
+        ) { Text(symbol, fontSize = 22.sp, color = Color.White) }
+    }
+
+    /**
+     * Cartão de um roteiro (do Painel ou à mão): título, selos, aviso piscando se a cópia estiver velha e
+     * os 4 botões-arte em grade 2x2. Em paisagem, os botões ficam à direita do título.
+     */
+    @Composable
+    private fun RoteiroCard(
+        landscape: Boolean, title: String, sub: String, scriptId: String, badges: List<Pair<String, Color>>,
+        preview: String = "", outdated: Boolean = false, onUpdate: (() -> Unit)? = null,
+        onEdit: () -> Unit, onDelete: () -> Unit,
+    ) {
+        val own = ajustados.contains(scriptId)
+        val info: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Badge("offline", Color(0xFF2E7D32))
-                if (c.updateAvailable) Badge("Atualização disponível", Color(0xFFB26A00))
+                badges.forEach { (t, c) -> Badge(t, c) }
+                Badge(if (own) "config. própria" else "segue o padrão", if (own) Color(0xFF00695C) else Color(0xFF333333))
             }
-            Text(c.nome, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-            Text(c.projeto, color = Dim, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("Baixado em " + dateFmt.format(Date(c.baixadoEm)) + " · somente leitura", color = Color(0xFF808080), fontSize = 12.sp)
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BigButton("▶ Gravar", Green, Modifier.weight(1f), 17) { openId(c.scriptId, PrompterActivity.MODE_RECORD) }
-                BigButton("⚙ Configurações", Blue, Modifier.weight(1f), 15) { openId(c.scriptId, PrompterActivity.MODE_SETTINGS) }
+            Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            if (preview.isNotBlank()) Text(preview, color = Dim, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = Color(0xFF808080), fontSize = 12.sp)
+            if (outdated) {
+                UpdateWarning(Modifier.padding(top = 6.dp))
+                if (onUpdate != null) BigButton("⬇ Baixar nova versão", Color(0xFFB34700), Modifier.fillMaxWidth().padding(top = 6.dp), 15) { onUpdate() }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (c.updateAvailable) BigButton("⬇ Atualizar", Color(0xFFB26A00), Modifier.weight(1f), 15) { updateFromPainel(c) }
-                BigButton("Remover do celular", Red, Modifier.weight(1f), 14) { removingPainel = c }
+        }
+        val grid: @Composable (Modifier) -> Unit = { m ->
+            Column(m, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ArtButton(R.drawable.btn_gravar, "Gravar: " + title, Modifier.weight(1f)) { openId(scriptId, PrompterActivity.MODE_RECORD) }
+                    ArtButton(R.drawable.btn_teleprompter, "Teleprompter: configuração deste roteiro", Modifier.weight(1f)) { openId(scriptId, PrompterActivity.MODE_SETTINGS) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ArtButton(R.drawable.btn_editar_texto, "Editar texto: " + title, Modifier.weight(1f)) { onEdit() }
+                    ArtButton(R.drawable.btn_apagar, "Apagar: " + title, Modifier.weight(1f)) { onDelete() }
+                }
+            }
+        }
+        val box = Modifier.fillMaxWidth().padding(vertical = 5.dp)
+            .background(if (outdated) Color(0xFF1E1408) else Color(0xFF14121C), RoundedCornerShape(14.dp)).padding(12.dp)
+        if (landscape) {
+            Row(box, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 10.dp)) { info() }
+                grid(Modifier.width(300.dp))
+            }
+        } else {
+            Column(box) {
+                info()
+                grid(Modifier.fillMaxWidth().padding(top = 8.dp).wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 420.dp))
             }
         }
     }
@@ -302,6 +430,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Editor() {
         val e = editing ?: return
+        val fromPainel = e.painelId != null
         var title by remember(e) { mutableStateOf(e.title) }
         var body by remember(e) { mutableStateOf(e.body) }
         BackHandler { editing = null }
@@ -309,18 +438,21 @@ class MainActivity : ComponentActivity() {
             Text(if (e.id == null) "Novo texto" else "Editar texto", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
-                value = title, onValueChange = { title = it }, label = { Text("Título") }, singleLine = true,
-                textStyle = TextStyle(fontSize = 18.sp, color = Color.White), modifier = Modifier.fillMaxWidth()
+                value = title, onValueChange = { title = it }, label = { Text("Título") }, singleLine = true, readOnly = fromPainel,
+                textStyle = TextStyle(fontSize = 18.sp, color = if (fromPainel) Dim else Color.White), modifier = Modifier.fillMaxWidth()
             )
+            if (fromPainel) Text("Roteiro do Painel: a edição vale só neste celular (nada muda no Painel). \"Baixar nova versão\" ou \"Baixar de novo\" substitui o texto pelo do Painel.", color = Amber, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
-                value = body, onValueChange = { body = it }, label = { Text("Texto (cole ou digite; linhas com TAKE/CENA/CORTE/BLOCO ficam destacadas)") },
+                value = body, onValueChange = { body = it }, label = { Text("Texto (cole ou digite; STORY / VÍDEO / CORTE / takes com // e linhas TAKE/CENA/BLOCO ficam destacadas)") },
                 textStyle = TextStyle(fontSize = 17.sp, color = Color.White), modifier = Modifier.fillMaxWidth().weight(1f)
             )
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BigButton("Cancelar", Gray, Modifier.weight(1f)) { editing = null }
                 BigButton("Salvar", Green, Modifier.weight(1f)) {
-                    store.upsert(e.id, title.trim(), body); editing = null; reload()
+                    if (fromPainel) Painel.cacheStore(this@MainActivity).updateText(e.painelId!!, body)
+                    else store.upsert(e.id, title.trim(), body)
+                    editing = null; reload()
                 }
             }
             Text("Dica: se o teclado não aparecer com o controle ligado, desligue o controle ao editar.", color = Amber, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))

@@ -3,6 +3,8 @@
 
     <!-- Fase 3 (v0.3.0): internet SÓ para ler o painel (HTTPS, somente GET). Sem backup de nada. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- v0.4.0: avisar "Roteiro atualizado / novo" (pedido com explicação antes, Android 13+). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="false"

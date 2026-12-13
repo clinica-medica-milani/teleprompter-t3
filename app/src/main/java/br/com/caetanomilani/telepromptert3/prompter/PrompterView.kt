@@ -18,7 +18,9 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.text.style.AlignmentSpan
 import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Choreographer
@@ -34,7 +36,7 @@ import br.com.caetanomilani.telepromptert3.core.PinchMath
 import br.com.caetanomilani.telepromptert3.core.PlaybackLogic
 import br.com.caetanomilani.telepromptert3.core.TakeNav
 import br.com.caetanomilani.telepromptert3.core.SpeedMath
-import br.com.caetanomilani.telepromptert3.core.TakeParser
+import br.com.caetanomilani.telepromptert3.core.RoteiroFormato
 import br.com.caetanomilani.telepromptert3.core.ZoneBrightness
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -157,14 +159,31 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
     // ---------------- Configuração ----------------
 
     fun setScript(text: String) {
-        rawText = TakeParser.normalize(text)
+        // v0.4.0: formato novo (STORY / PRÉ-VÍDEO / VÍDEO / PÓS-VÍDEO, CORTE, takes "//") ou antigo — ver core/RoteiroFormato.
+        val r = RoteiroFormato.ler(text)
+        rawText = r.texto
         val s = SpannableString(rawText)
-        for (r in TakeParser.markerLineRanges(rawText)) {
-            s.setSpan(ForegroundColorSpan(0xFFFFD54F.toInt()), r.first, r.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            s.setSpan(StyleSpan(Typeface.BOLD), r.first, r.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        fun span(t: RoteiroFormato.Trecho, what: Any) = s.setSpan(what, t.inicio, t.fim, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        for (t in r.trechos) {
+            if (t.fim <= t.inicio || t.fim > rawText.length) continue
+            when (t.tipo) {
+                RoteiroFormato.Tipo.MARCADOR_ANTIGO -> { span(t, ForegroundColorSpan(0xFFFFD54F.toInt())); span(t, StyleSpan(Typeface.BOLD)) }
+                // Cabeçalho de seção: discreto (menor, âmbar apagado).
+                RoteiroFormato.Tipo.SECAO -> { span(t, ForegroundColorSpan(0xFFC9A93A.toInt())); span(t, StyleSpan(Typeface.BOLD)); span(t, RelativeSizeSpan(0.55f)) }
+                // CORTE: separador bem visível, centralizado.
+                RoteiroFormato.Tipo.CORTE -> {
+                    span(t, ForegroundColorSpan(0xFFFF8A65.toInt())); span(t, StyleSpan(Typeface.BOLD)); span(t, RelativeSizeSpan(0.6f))
+                    // Parágrafo precisa terminar logo após a quebra de linha (ou no fim do texto).
+                    val fimPar = if (t.fim < rawText.length && rawText[t.fim] == '\n') t.fim + 1 else t.fim
+                    s.setSpan(AlignmentSpan.Standard(Layout.Alignment.ALIGN_CENTER), t.inicio, fimPar, Spanned.SPAN_PARAGRAPH)
+                }
+                // Rótulo "Take N" no lugar do "//": pequeno e cinza.
+                RoteiroFormato.Tipo.TAKE -> { span(t, ForegroundColorSpan(0xFF9E9E9E.toInt())); span(t, RelativeSizeSpan(0.5f)) }
+                RoteiroFormato.Tipo.VAZIO -> { span(t, ForegroundColorSpan(0xFF707070.toInt())); span(t, RelativeSizeSpan(0.6f)) }
+            }
         }
         spanned = s
-        markerStarts = TakeParser.markerLineRanges(rawText).map { it.first }
+        markerStarts = r.inicios
         offsetPx = 0f
         rebuild(keepPosition = false)
     }

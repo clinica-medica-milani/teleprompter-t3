@@ -98,37 +98,44 @@ class KeyVault(context: Context) {
     }
 }
 
-/** Espaços vistos no último "Testar conexão" e apelidos locais (a API não devolve o nome do espaço). */
+/**
+ * Preferências do painel (v0.4.0). Não há mais espaços/apelidos: o nome da equipe vem da própria lista do Painel.
+ * Limpa as chaves antigas da v0.3.x (spaces, agentName, nick_*, name_*) na primeira vez.
+ */
 class PainelPrefs(context: Context) {
     private val sp = context.getSharedPreferences("t3_painel", Context.MODE_PRIVATE)
 
-    fun spaces(): List<String> = sp.getString("spaces", "")!!.split(',').filter { it.isNotBlank() }
-    fun saveSpaces(l: List<String>) { sp.edit().putString("spaces", l.joinToString(",")).apply() }
-    fun agentName(): String = sp.getString("agentName", "")!!
-    fun saveAgentName(n: String) { sp.edit().putString("agentName", n).apply() }
-    fun nickname(space: String): String = sp.getString("nick_" + space, "")!!
-    fun saveNickname(space: String, nick: String) { sp.edit().putString("nick_" + space, nick.trim()).apply() }
-    fun clearAll() { sp.edit().clear().apply() }
-
-    /** "Espaço 1 · apelido" ou "Espaço 1 · 0AbC…xyz". */
-    /** Nomes reais dos parceiros vindos de GET eu (espacos[].nome), guardados para uso sem internet. */
-    fun realName(space: String): String = sp.getString("name_" + space, "")!!
-    fun saveRealNames(m: Map<String, String>) {
-        val e = sp.edit()
-        sp.all.keys.filter { it.startsWith("name_") }.forEach { e.remove(it) }
-        m.forEach { (id, n) -> e.putString("name_" + id, n) }
-        e.apply()
+    init {
+        if (sp.getInt("schema", 0) < 2) {
+            val e = sp.edit()
+            sp.all.keys.filter { it == "spaces" || it == "agentName" || it.startsWith("nick_") || it.startsWith("name_") }.forEach { e.remove(it) }
+            e.putInt("schema", 2).apply()
+        }
     }
 
-    /** Apelido do usuário > nome real do painel > "Espaço N · id curto". */
-    fun label(space: String): String = EspacoNome.label(space, spaces().indexOf(space), nickname(space), realName(space))
+    /** Já explicamos e pedimos a permissão de notificações (Android 13+)? Não insiste a cada abertura. */
+    fun notifAsked(): Boolean = sp.getBoolean("notifAsked", false)
+    fun setNotifAsked() { sp.edit().putBoolean("notifAsked", true).apply() }
 
-    companion object {
-        fun shortId(id: String): String = EspacoNome.shortId(id)
-    }
+    /** Hora da última consulta automática ao abrir o app (evita consultar a cada volta para a tela inicial). */
+    fun lastCheck(): Long = sp.getLong("lastCheck", 0L)
+    fun setLastCheck(t: Long) { sp.edit().putLong("lastCheck", t).apply() }
+
+    fun clearAll() { sp.edit().clear().putInt("schema", 2).apply() }
 }
 
 object Painel {
     fun cacheStore(ctx: Context) = PainelCacheStore(File(ctx.filesDir, "painel"))
     fun client(ctx: Context): PainelClient? = KeyVault(ctx).load()?.let { PainelClient(it, UrlTransport()) }
+
+    /**
+     * Consulta a lista do Painel (rede: chamar FORA da thread principal), atualiza as cópias e mostra as
+     * notificações de roteiro atualizado / novo. Usado pelo worker periódico e ao abrir o app.
+     */
+    fun consultarENotificar(ctx: Context): PainelSync.Consulta {
+        val app = ctx.applicationContext
+        val r = PainelSync(client(app), cacheStore(app)).consultar()
+        r.avisos.forEach { RoteiroNotifier.show(app, it) }
+        return r
+    }
 }

@@ -11,7 +11,7 @@ Estado atual e pendências: ver **CONTINUAR.md**.
   `/workspace/aprovacoes-2026-12-09/deploy-main` é **somente leitura** (consultar contrato da API; nunca alterar/deployar o painel,
   DNS, site ou Drive).
 - **Push / tag / Release só quando a tarefa pedir explicitamente** (algumas tarefas pedem só commit local).
-- **App somente leitura no painel:** o cliente HTTP só faz GET (garantido em `PainelClient.request` e em teste); nunca chamar
+- **App somente leitura no painel:** rotas usadas: `GET teleprompter` e `GET teleprompter/<id>`; o cliente HTTP só faz GET (garantido em `PainelClient.request` e em teste); nunca chamar
   `GET guia` (grava "lido") nem POST/PATCH/PUT/DELETE. Chave `pa_…` cifrada (AES-256-GCM, Android Keystore), nunca logada.
 - Se a API não trouxer a informação necessária, **parar e descrever as opções** em vez de inventar regra ou fazer N chamadas pesadas.
 - Lógica nova vai em funções **puras** (`core/` ou `painel/`) com testes JVM; testes não podem depender de `org.json` (stub do
@@ -37,8 +37,19 @@ $ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs app/build/output
 - O tamanho do APK costuma repetir entre versões (preenchimento da assinatura); conferir pelo hash/versionCode, não pelo tamanho.
 
 ## Arquitetura (resumo)
-- `MainActivity` — lista: seção "Do painel" (cache offline, somente leitura) + "Textos avulsos" (`scripts.json`), botão Guia "?".
-- `PainelActivity` — chave, Testar conexão (`GET eu`), parceiros (espaços), projetos em desenvolvimento, `teleprompter*.txt` → Baixar.
+- `MainActivity` — barra FIXA (ícones ☁ Painel, 🔧 Diagnóstico, "?" + artes CALIBRAR CONTROLE · + NOVO TEXTO · TELEPROMPTER
+  = config PADRÃO) e lista rolável "Do Painel" (cópias baixadas) + "Meus textos" (`scripts.json`); cada cartão com grade 2x2 de
+  artes GRAVAR · TELEPROMPTER (config do roteiro) / EDITAR TEXTO · APAGAR (confirmação). Artes: `res/drawable-nodpi/btn_*.webp`
+  (originais em `/workspace/teleprompter-desview/botoes-v040/`), via `ui/ArtButton`. Consulta o Painel ao abrir (máx. 1x/2 min).
+- `PainelActivity` — chave (Testar conexão / Trocar / Apagar) + LISTA ÚNICA da biblioteca (`GET teleprompter`), linha
+  "<titulo> · <espacoNome>"; em cima desatualizados (aviso piscando) e não baixados; abaixo da linha cinza "Baixados".
+- Painel v0.4.0: `painel/PainelApi` (`roteiros()`, `roteiro(id)`), `painel/PainelCache` (`CachedScript` com `versao`,
+  `versaoPainel`, `noPainel`, `editado`; `BibliotecaLogic` = estados/lista/avisos puros; `PainelSync.consultar/download`),
+  `painel/RoteirosWorker` (WorkManager 1 h com rede + `RoteiroNotifier`, canal "roteiros_painel", sem Firebase).
+- Config por roteiro: `core/ConfigRoteiro` — padrão = chaves antigas de `t3_prefs`; ajuste = JSON por id em
+  `t3_config_roteiros`. Só roteiro nunca ajustado segue o padrão; "Voltar ao padrão" nas Configurações do roteiro.
+- Formato do roteiro: `core/RoteiroFormato` (STORY/PRÉ-VÍDEO/VÍDEO/PÓS-VÍDEO, CORTE, takes `//` → rótulo "Take N", "-" → "—";
+  formato antigo inalterado). Usado por `PrompterView.setScript`.
 - `prompter/PrompterActivity` — Gravar e Configurações na MESMA Activity (`core/ScreenNav`); uma única `PrompterView`
   passada entre telas via `PrompterHost` (FrameLayout novo + `removeView` do pai antigo). Guia "?" como camada Compose (não `Dialog`).
 - `prompter/PrompterView` — texto rolante; toques: `GuideDrag` (linha guia), `PinchMath` (pinça), `OneFingerDrag` (1 dedo fora
@@ -54,5 +65,5 @@ $ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs app/build/output
   Segurar e soltar = nada.
 - Pinça 2 dedos: vertical = letra (24–96), horizontal = margem (0–35%); trava de eixo; 2º dedo cancela gestos de 1 dedo.
 - Gravar: ⚙ (canto sup. esquerdo) e "Sair" (direito), nunca focáveis pelo controle. Sair/Voltar das Configurações volta à origem.
-- Controle padrão: OK (BUTTON_A) Play/Pausa · joystick ↑/↓ velocidade (passo 2, vira padrão) · →/← avançar/voltar · B curto =
+- Controle padrão: OK (BUTTON_A) Play/Pausa · joystick ↑/↓ velocidade (passo 2, salva na config do roteiro aberto) · →/← avançar/voltar · B curto =
   início do take, segurar/duplo = início do roteiro · Select = abrir Configurações (de novo = voltar à gravação).

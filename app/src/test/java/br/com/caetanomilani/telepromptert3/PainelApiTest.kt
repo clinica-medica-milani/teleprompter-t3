@@ -7,7 +7,6 @@ import br.com.caetanomilani.telepromptert3.painel.PainelClient
 import br.com.caetanomilani.telepromptert3.painel.PainelContract
 import br.com.caetanomilani.telepromptert3.painel.PainelException
 import br.com.caetanomilani.telepromptert3.painel.PainelParser
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -44,36 +43,38 @@ class PainelApiTest {
         }
     }
 
-    @Test fun parseEu() {
-        val eu = PainelParser.parseEu("""{"agente":"tele","nome":"Teleprompter","spaces":["0AAA111","0BBB222"],"atividades":["ler"],"guia":{"versao":3},"extra":1}""")
-        assertEquals("tele", eu.agente); assertEquals("Teleprompter", eu.nome)
-        assertEquals(listOf("0AAA111", "0BBB222"), eu.spaces)
-        val vazio = PainelParser.parseEu("{}")
-        assertEquals("", vazio.nome); assertTrue(vazio.spaces.isEmpty())
+    @Test fun listaNoCampoRoteiros() {
+        val l = PainelParser.parseLista("""{"roteiros":[
+            {"id":"r1","titulo":"Jejum e insulina","espacoNome":"Cuco","clienteNome":"Clínica X","versao":"h1","atualizadoEm":"2026-12-13T10:00:00Z","tamanho":2048,"extra":1},
+            {"id":"r2","titulo":"Sono","clienteNome":"Rochinha","versao":7},
+            {"titulo":"sem id"},
+            {"id":"r1","titulo":"duplicado"}]}""")
+        assertEquals(listOf("r1", "r2"), l.map { it.id })
+        assertEquals("Jejum e insulina · Cuco", l[0].linha)
+        assertEquals("h1", l[0].versao); assertEquals(2048L, l[0].tamanho); assertEquals("2026-12-13T10:00:00Z", l[0].atualizadoEm)
+        assertEquals("7", l[1].versao)
+        assertEquals("Sono · Rochinha", l[1].linha) // sem espacoNome usa clienteNome
     }
 
-    @Test fun parseProjetos() {
-        val l = PainelParser.parseProjetos("""{"space":"0AAA","faltam":[],"projetos":[
-            {"nome":"0011 - Vitamina D","numero":"0011","data":"2026-12-10","tema":"Vitamina D","tipo":"video","pastas":{"x":"y"}},
-            {"nome":"0010 - Sono","numero":10,"data":"2026-12-01","tipo":"imagem"},
-            {"numero":"9"}]}""")
-        assertEquals(2, l.size)
-        assertEquals("0011 - Vitamina D", l[0].nome); assertEquals("video", l[0].tipo)
-        assertEquals("10", l[1].numero); assertEquals("", l[1].tema)
+    @Test fun listaToleranteItensArrayPuroECamposAusentes() {
+        assertEquals(listOf("a"), PainelParser.parseLista("""{"itens":[{"id":"a"}]}""").map { it.id })
+        assertEquals(listOf("b"), PainelParser.parseLista("""[{"id":"b","titulo":"T"}]""").map { it.id })
+        assertTrue(PainelParser.parseLista("""{"roteiros":[]}""").isEmpty())
+        val x = PainelParser.parseLista("""[{"id":"c"}]""").single()
+        assertEquals("", x.titulo); assertEquals("", x.versao); assertEquals(0L, x.tamanho)
+        assertEquals("Roteiro sem título", x.linha)
+        for (bad in listOf("""{"ok":true}""", "\"x\"", "<html>")) {
+            try { PainelParser.parseLista(bad); fail("aceitou " + bad) } catch (_: PainelException) {}
+        }
     }
 
-    @Test fun parseProjetoComRoteiros() {
-        val d = PainelParser.parseProjeto("""{"space":"0AAA","projeto":{"nome":"0011 - Vitamina D","arquivos":{
-            "roteiros":[
-              {"id":"file_tele_000001","nome":"roteiro_5 - teleprompter.txt","tipo":"text/plain","tamanho":"2048","md5":"abc","alterado":"2026-12-12T10:00:00.000Z","numero":5,"por":"x"},
-              {"id":"file_docx_00002","nome":"roteiro_5 - roteiro.docx","tipo":"application/vnd.openxmlformats-officedocument.wordprocessingml.document","tamanho":100},
-              {"nome":"sem id"}],
-            "crus":[{"id":"zzz"}]}}}""")
-        assertEquals("0011 - Vitamina D", d.nome)
-        assertEquals(2, d.roteiros.size)
-        assertEquals(2048L, d.roteiros[0].tamanho); assertEquals("5", d.roteiros[0].numero)
-        assertEquals(listOf("file_tele_000001"), d.teleprompters.map { it.id })
-        assertTrue(PainelParser.parseProjeto("""{"projeto":{}}""").roteiros.isEmpty())
+    @Test fun conteudoDoRoteiro() {
+        val c = PainelParser.parseRoteiro("""{"id":"r1","texto":"VÍDEO\r\nOlá //","versao":"h2","titulo":"Jejum","espacoNome":"Cuco"}""", "r1")
+        assertEquals("VÍDEO\nOlá //", c.texto); assertEquals("h2", c.versao); assertEquals("Cuco", c.espacoNome)
+        // embrulhado e sem id: usa o id pedido
+        assertEquals("x", PainelParser.parseRoteiro("""{"roteiro":{"texto":"x","versao":"1"}}""", "r9").texto)
+        try { PainelParser.parseRoteiro("""{"id":"r1","versao":"1"}""", "r1"); fail("sem texto") } catch (_: PainelException) {}
+        try { PainelParser.parseRoteiro("""{"id":"outro","texto":"x"}""", "r1"); fail("id trocado") } catch (_: PainelException) {}
     }
 
     @Test fun mensagemDeErroDoServidor() {
@@ -85,17 +86,6 @@ class PainelApiTest {
     }
 
     // ---------------- Contrato ----------------
-
-    @Test fun filtroTeleprompterTxt() {
-        assertTrue(PainelContract.isTeleprompterFile("roteiro_5 - teleprompter.txt", "text/plain"))
-        assertTrue(PainelContract.isTeleprompterFile("teleprompter_v2.txt", ""))
-        assertTrue(PainelContract.isTeleprompterFile("Roteiro_12 - TELEPRÓMPTER final.TXT", ""))
-        assertTrue(PainelContract.isTeleprompterFile("texto teleprompter", "text/plain"))
-        assertFalse(PainelContract.isTeleprompterFile("roteiro_5 - teleprompter.docx", "application/msword"))
-        assertFalse(PainelContract.isTeleprompterFile("roteiro_5 - roteiro.txt", "text/plain"))
-        assertFalse(PainelContract.isTeleprompterFile("roteiro_5 - telepromp.txt", "text/plain"))
-        assertFalse(PainelContract.isTeleprompterFile("teleprompter.pdf", "application/pdf"))
-    }
 
     @Test fun validacaoDaChave() {
         assertTrue(PainelContract.isValidKey(key))
@@ -149,72 +139,27 @@ class PainelApiTest {
     @Test fun rotasEErros() {
         val f = Fake { _, url, _ ->
             when {
-                url.endsWith("/eu") -> json(200, """{"agente":"t","nome":"Tele","spaces":["S1"]}""")
-                url.contains("projetos/") -> json(200, """{"projeto":{"nome":"0011 - A B","arquivos":{"roteiros":[]}}}""")
-                url.contains("projetos?") -> json(403, """{"error":"Esta chave não vale para este espaço."}""")
-                else -> json(404, "{}")
+                url.endsWith("/teleprompter") -> json(200, """{"roteiros":[{"id":"r1","titulo":"A","versao":"v1"}]}""")
+                url.endsWith("/teleprompter/r1") -> json(200, """{"id":"r1","texto":"oi","versao":"v1"}""")
+                url.endsWith("/teleprompter/r2") -> json(404, """{"error":"Roteiro não encontrado."}""")
+                else -> json(401, "{}")
             }
         }
         val c = PainelClient(key, f)
-        assertEquals("Tele", c.eu().nome)
-        c.projeto("S 1", "0011 - A B")
-        assertEquals(PainelContract.BASE + "projetos/0011%20-%20A%20B?space=S%201", f.calls.last().second)
-        try { c.projetos("S1"); fail() } catch (e: PainelException) {
-            assertEquals(403, e.code); assertEquals("Esta chave não vale para este espaço.", e.message)
+        assertEquals("A", c.roteiros().single().titulo)
+        assertEquals(PainelContract.BASE + "teleprompter", f.calls.last().second)
+        assertEquals("oi", c.roteiro("r1").texto)
+        assertEquals(PainelContract.BASE + "teleprompter/r1", f.calls.last().second)
+        try { c.roteiro("r2"); fail() } catch (e: PainelException) { assertEquals(404, e.code); assertEquals("Roteiro não encontrado.", e.message) }
+        assertTrue(f.calls.all { it.first == "GET" && it.third["Authorization"] == "Bearer " + key })
+    }
+
+    @Test fun semChave401EIdInvalido() {
+        val f = Fake { _, _, _ -> json(401, "") }
+        try { PainelClient(key, f).roteiros(); fail() } catch (e: PainelException) { assertEquals(401, e.code); assertEquals("Chave inválida ou revogada.", e.message) }
+        for (bad in listOf("", "../x", "a/b", "a b", "..")) {
+            try { PainelClient(key, f).roteiro(bad); fail("aceitou " + bad) } catch (_: PainelException) {}
         }
-    }
-
-    // ---------------- Download por Range + MD5 ----------------
-
-    private fun rangeServer(data: ByteArray, md5Header: String? = PainelContract.md5Hex(data)): Fake = Fake { _, url, h ->
-        assertTrue(url.endsWith("/arquivos/file_tele_000001/baixar"))
-        val m = Regex("bytes=(\\d+)-(\\d+)").find(h["Range"] ?: "")!!
-        val a = m.groupValues[1].toInt(); val b = minOf(m.groupValues[2].toInt(), data.size - 1)
-        val hd = HashMap<String, String>()
-        md5Header?.let { hd["X-File-MD5"] = it }
-        hd["X-File-Size"] = data.size.toString()
-        hd["Content-Range"] = "bytes $a-$b/${data.size}"
-        HttpResponse(206, hd, data.copyOfRange(a, b + 1))
-    }
-
-    @Test fun downloadEmFatiasJuntaEConfereMd5() {
-        val data = ("TAKE 1\nOlá, mundo!\n".repeat(50)).toByteArray(Charsets.UTF_8)
-        val f = rangeServer(data)
-        val got = PainelClient(key, f).baixar("file_tele_000001", PainelContract.md5Hex(data), slice = 100)
-        assertArrayEquals(data, got)
-        val expectedCalls = (data.size + 99) / 100
-        assertEquals(expectedCalls, f.calls.size)
-        assertEquals("bytes=0-99", f.calls[0].third["Range"])
-        assertEquals("bytes=100-199", f.calls[1].third["Range"])
-        assertTrue(f.calls.all { it.first == "GET" })
-    }
-
-    @Test fun downloadRespostaInteira200() {
-        val data = "texto curto".toByteArray()
-        val f = Fake { _, _, _ -> HttpResponse(200, mapOf("X-File-MD5" to PainelContract.md5Hex(data)), data) }
-        assertArrayEquals(data, PainelClient(key, f).baixar("file_tele_000001"))
         assertEquals(1, f.calls.size)
-    }
-
-    @Test fun downloadMd5DiferenteFalha() {
-        val data = "conteudo".toByteArray()
-        try { PainelClient(key, rangeServer(data, md5Header = "0".repeat(32))).baixar("file_tele_000001", slice = 3); fail() }
-        catch (e: PainelException) { assertTrue(e.message!!.contains("MD5")) }
-        try { PainelClient(key, rangeServer(data, md5Header = null)).baixar("file_tele_000001", expectedMd5 = "f".repeat(32), slice = 3); fail() }
-        catch (e: PainelException) { assertTrue(e.message!!.contains("MD5")) }
-    }
-
-    @Test fun downloadErroDoServidorEIdInvalido() {
-        val f = Fake { _, _, _ -> json(401, """{"error":"Chave inválida ou revogada."}""") }
-        try { PainelClient(key, f).baixar("file_tele_000001"); fail() } catch (e: PainelException) { assertEquals("Chave inválida ou revogada.", e.message) }
-        try { PainelClient(key, f).baixar("../x"); fail() } catch (_: PainelException) {}
-        assertEquals(1, f.calls.size)
-    }
-
-    @Test fun contentRange() {
-        assertEquals(Triple(0L, 99L, 1000L), PainelClient.parseContentRange("bytes 0-99/1000"))
-        assertEquals(null, PainelClient.parseContentRange("bytes */1000"))
-        assertEquals(null, PainelClient.parseContentRange(null))
-        assertEquals(null, PainelClient.parseContentRange("bytes 5-2/10"))
     }
 }

@@ -2,6 +2,7 @@ package br.com.caetanomilani.telepromptert3.data
 
 import android.content.Context
 import br.com.caetanomilani.telepromptert3.controller.BindingMap
+import br.com.caetanomilani.telepromptert3.core.ConfigRoteiro
 import br.com.caetanomilani.telepromptert3.core.GuideMath
 import br.com.caetanomilani.telepromptert3.core.SplitMath
 import br.com.caetanomilani.telepromptert3.core.ZoneBrightness
@@ -45,6 +46,21 @@ data class PrompterSettings(
 
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("t3_prefs", Context.MODE_PRIVATE)
+    private val rp = context.getSharedPreferences("t3_config_roteiros", Context.MODE_PRIVATE)
+
+    /**
+     * v0.4.0: configuração PADRÃO (as mesmas chaves de sempre — a configuração da v0.3.x vira o padrão sem migração)
+     * + ajuste próprio de cada roteiro (arquivo separado, chave = id do roteiro). Ver core/ConfigRoteiro.
+     */
+    fun configs(): ConfigRoteiro = ConfigRoteiro(
+        object : ConfigRoteiro.Armazem {
+            override fun get(k: String): String? = rp.getString(k, null)
+            override fun put(k: String, v: String, now: Boolean) { rp.edit().putString(k, v).let { if (now) it.commit() else it.apply() } }
+            override fun remove(k: String) { rp.edit().remove(k).commit() }
+        },
+        { loadSettings() },
+        { s, now -> saveSettings(s, now) },
+    )
     private val bp = context.getSharedPreferences("t3_bindings", Context.MODE_PRIVATE)
 
     fun loadSettings(): PrompterSettings {
@@ -68,29 +84,16 @@ class Prefs(context: Context) {
         ).sanitized()
     }
 
-    fun saveSettings(s: PrompterSettings) {
-        sp.edit()
+    fun saveSettings(s: PrompterSettings, now: Boolean = false) {
+        val e = sp.edit()
             .putInt("fontSp", s.fontSp).putInt("marginPct", s.marginPct).putInt("speed", s.speed)
             .putBoolean("mirrorH", s.mirrorH).putBoolean("mirrorV", s.mirrorV)
             .putBoolean("guideOn", s.guideOn).putInt("guidePct", s.guidePct).putInt("countdown", s.countdown)
             .putBoolean("brightnessSystem", s.brightnessSystem).putInt("brightness", s.brightness)
             .putString("orientation", s.orientation.name).putBoolean("lockOnPlay", s.lockOnPlay)
             .putInt("zoneActive", s.zoneActive).putInt("zoneUpcoming", s.zoneUpcoming).putInt("zoneRead", s.zoneRead)
-            .apply()
+        if (now) e.commit() else e.apply()
     }
-
-    /** Velocidade ajustada pelo controle: gravada na hora (commit síncrono) como novo padrão. */
-    fun saveSpeedNow(level: Int) { sp.edit().putInt("speed", level.coerceIn(1, 100)).commit() }
-
-    /** Linha guia arrastada com o dedo: gravada na hora (commit síncrono) como nova posição padrão. */
-    fun saveGuideNow(pct: Int) { sp.edit().putInt("guidePct", GuideMath.clampPct(pct)).commit() }
-
-    /** Pinça na tela: letra/margem gravadas na hora (commit síncrono) como novo padrão. */
-    fun saveFontNow(sp: Int) { this.sp.edit().putInt("fontSp", sp.coerceIn(24, 96)).commit() }
-    fun saveMarginNow(pct: Int) { sp.edit().putInt("marginPct", pct.coerceIn(0, 35)).commit() }
-
-    /** Gesto de espelho: gravado na hora (commit síncrono) como novo padrão. */
-    fun saveMirrorNow(h: Boolean, v: Boolean) { sp.edit().putBoolean("mirrorH", h).putBoolean("mirrorV", v).commit() }
 
     /** Altura da prévia ao vivo na tela de Configurações (30–70%, padrão 60%). */
     fun loadPreviewSplit(): Int = SplitMath.clampPct(sp.getInt("previewSplitPct", SplitMath.DEFAULT_PCT))

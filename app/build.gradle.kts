@@ -22,8 +22,8 @@ android {
         applicationId = "br.com.caetanomilani.telepromptert3"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.3.6"
+        versionCode = 12
+        versionName = "0.4.0"
     }
 
     signingConfigs {
@@ -63,6 +63,8 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    // v0.4.0: consulta periódica da lista de roteiros do Painel (notificações sem Firebase).
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 
     testImplementation("junit:junit:4.13.2")
 }

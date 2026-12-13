@@ -71,10 +71,26 @@ class AppGuideTest {
 
     @Test fun painelELocais() {
         val p = section("Roteiros do Painel").items.joinToString("\n")
-        listOf("+ Novo texto", "Painel (somente leitura)", "pa_", "Testar conexão", "Gerar chave", "Baixar", "\"Do painel\"",
-            "sem internet", "Verificar atualizações", "Atualizar", "Remover do celular", "só LÊ",
-            "projetos em desenvolvimento", "sem aprovação e sem vídeo cru", "pelo nome", "apelido tem prioridade", "continua no celular")
+        listOf("+ NOVO TEXTO", "ícone ☁", "CALIBRAR CONTROLE", "GRAVAR", "TELEPROMPTER", "EDITAR TEXTO", "APAGAR", "pede confirmação", "Meus textos", "editado no celular", "pa_", "Testar conexão", "Trocar chave", "Apagar chave", "Gerar chave",
+            "Lista única", "Jejum e insulina · Cuco", "Baixar", "\"Baixados\"", "Baixar de novo", "\"Do Painel\"",
+            "Roteiro atualizado no Painel — o baixado está velho, baixe a nova versão", "Baixar nova versão", "Gravar",
+            "Notificações", "1 hora", "Remover animações", "não está mais no Painel", "Sem internet",
+            "STORY", "PRÉ-VÍDEO", "VÍDEO", "PÓS-VÍDEO", "CORTE", "//", "\"-\"", "formato antigo",
+            "só LÊ")
             .forEach { assertTrue(it, p.contains(it)) }
+    }
+
+    @Test fun padraoEAjustePorRoteiro() {
+        val c = section("Configurações e gravação").items.joinToString("\n")
+        listOf("configuração DAQUELE roteiro", "configuração PADRÃO", "nasce seguindo o padrão", "config. própria",
+            "segue o padrão", "Voltar ao padrão", "só afeta os roteiros que nunca foram ajustados")
+            .forEach { assertTrue(it, c.contains(it)) }
+    }
+
+    @Test fun guiaNaoFalaDoFluxoAntigoDeParceiros() {
+        val t = all()
+        listOf("apelido", "Abrir projetos", "projetos em desenvolvimento", "teleprompter….txt", "Remover do celular", "não são editados", "vira o novo padrão")
+            .forEach { assertFalse(it, t.contains(it)) }
     }
 
     @Test fun guiaNaoFalaDeRecursosRemovidos() {

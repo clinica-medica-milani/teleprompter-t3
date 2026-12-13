@@ -3,7 +3,6 @@ package br.com.caetanomilani.telepromptert3.painel
 import java.net.URI
 import java.net.URLEncoder
 import java.security.MessageDigest
-import java.text.Normalizer
 
 /**
  * Fase 3 — conexão SOMENTE-LEITURA com o painel (https://painel.caetanomilani.com.br/api/agente/v1/).
@@ -14,8 +13,6 @@ object PainelContract {
     const val BASE = "https://painel.caetanomilani.com.br/api/agente/v1/"
     /** Mesmo formato conferido no servidor. */
     val KEY_REGEX = Regex("^pa_[A-Za-z0-9_-]{20,80}$")
-    /** Fatia máxima aceita pelo servidor no download por Range. */
-    const val MAX_SLICE = 16 * 1024 * 1024
     const val CONNECT_TIMEOUT_MS = 15_000
     const val READ_TIMEOUT_MS = 30_000
 
@@ -26,24 +23,6 @@ object PainelContract {
 
     /** Nunca mostra a chave inteira: só "pa_xxxx…". */
     fun maskKey(key: String): String = if (key.length <= 7) "pa_…" else key.take(7) + "…"
-
-    private val roteiroPrefix = Regex("^\\s*roteiro_\\d+\\s*-\\s*", RegexOption.IGNORE_CASE)
-
-    fun fold(s: String): String =
-        Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase()
-
-    /**
-     * Arquivo de teleprompter: tirando o prefixo "roteiro_N - " e a extensão, o nome contém "teleprompter"
-     * (sem diferenciar maiúsculas/acentos) E é .txt (ou text/plain).
-     */
-    fun isTeleprompterFile(nome: String, tipo: String): Boolean {
-        val isTxt = nome.trim().lowercase().endsWith(".txt") || tipo.trim().lowercase().startsWith("text/plain")
-        if (!isTxt) return false
-        var base = nome.trim().replace(roteiroPrefix, "")
-        val dot = base.lastIndexOf('.')
-        if (dot > 0) base = base.substring(0, dot)
-        return fold(base).contains("teleprompter")
-    }
 
     fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
@@ -60,69 +39,81 @@ object PainelContract {
 
 // ---------------- Modelos ----------------
 
-/** [nomesEspacos]: id do espaço → nome do parceiro (Cuco, Rochinha…), quando o painel conseguiu ler (v0.3.6). */
-data class PainelEu(val agente: String, val nome: String, val spaces: List<String>, val nomesEspacos: Map<String, String> = emptyMap())
-
 /**
- * [aprovado] e [temCru] vêm da lista do painel desde 13/12/2026; null = campo ausente (API antiga).
+ * Um roteiro da biblioteca do Painel (v0.4.0, `GET teleprompter`). [versao] é um hash do conteúdo:
+ * mudou a versão = o texto mudou no Painel. Campos ausentes viram "" / 0.
  */
-data class PainelProjeto(
-    val nome: String, val numero: String, val data: String, val tema: String, val tipo: String,
-    val aprovado: Boolean? = null, val temCru: Boolean? = null,
-)
+data class RoteiroResumo(
+    val id: String,
+    val titulo: String,
+    val espacoNome: String = "",
+    val clienteNome: String = "",
+    val versao: String = "",
+    val atualizadoEm: String = "",
+    val tamanho: Long = 0,
+) {
+    /** Nome da equipe/parceiro para mostrar: espacoNome, senão clienteNome. */
+    val equipe: String get() = espacoNome.ifBlank { clienteNome }
+    /** "<titulo> · <espacoNome>" (ex.: "Jejum e insulina · Cuco"). */
+    val linha: String get() = RoteiroResumo.linha(titulo, equipe)
 
-data class PainelArquivo(
-    val id: String, val nome: String, val tipo: String, val tamanho: Long,
-    val md5: String, val alterado: String, val numero: String,
-)
-
-data class PainelProjetoDetalhe(val nome: String, val roteiros: List<PainelArquivo>) {
-    val teleprompters: List<PainelArquivo> get() = roteiros.filter { PainelContract.isTeleprompterFile(it.nome, it.tipo) }
+    companion object {
+        fun linha(titulo: String, equipe: String): String =
+            titulo.ifBlank { "Roteiro sem título" } + (if (equipe.isNotBlank()) " · " + equipe else "")
+    }
 }
+
+/** Conteúdo de um roteiro (`GET teleprompter/<id>`). */
+data class RoteiroConteudo(val id: String, val texto: String, val versao: String, val titulo: String = "", val espacoNome: String = "")
 
 class PainelException(message: String, val code: Int = 0, val offline: Boolean = false) : Exception(message)
 
 // ---------------- Leitura tolerante das respostas ----------------
 
 object PainelParser {
-    private fun obj(body: String): Map<String, Any?> = try {
-        MiniJson.parseObject(body)
+    private fun parse(body: String): Any? = try {
+        MiniJson.parse(body)
     } catch (e: Exception) {
         throw PainelException("Resposta inesperada do painel (não é JSON).")
     }
 
-    fun parseEu(body: String): PainelEu {
-        val o = obj(body)
-        val nomes = LinkedHashMap<String, String>()
-        MiniJson.asList(o["espacos"]).mapNotNull { MiniJson.asObject(it) }.forEach { e ->
-            val id = MiniJson.str(e, "id").trim(); val n = MiniJson.str(e, "nome").trim()
-            if (id.isNotEmpty() && n.isNotEmpty()) nomes[id] = n
+    private fun obj(body: String): Map<String, Any?> =
+        MiniJson.asObject(parse(body)) ?: throw PainelException("Resposta inesperada do painel.")
+
+    /** Lista de roteiros: aceita {"roteiros":[…]}, {"itens":[…]}, {"items":[…]} ou um array puro. Itens sem id são ignorados. */
+    fun parseLista(body: String): List<RoteiroResumo> {
+        val root = parse(body)
+        val arr: List<Any?> = when (root) {
+            is List<*> -> MiniJson.asList(root)
+            is Map<*, *> -> {
+                val o = MiniJson.asObject(root)!!
+                val k = listOf("roteiros", "itens", "items", "teleprompter", "teleprompters").firstOrNull { o[it] is List<*> }
+                    ?: throw PainelException("Resposta inesperada do painel (sem a lista de roteiros).")
+                MiniJson.asList(o[k])
+            }
+            else -> throw PainelException("Resposta inesperada do painel (sem a lista de roteiros).")
         }
-        return PainelEu(
-            MiniJson.str(o, "agente"), MiniJson.str(o, "nome"),
-            MiniJson.asList(o["spaces"]).mapNotNull { (it as? String)?.takeIf { s -> s.isNotBlank() } },
-            nomes,
-        )
+        val vistos = HashSet<String>()
+        return arr.mapNotNull { MiniJson.asObject(it) }.map { r ->
+            RoteiroResumo(
+                MiniJson.str(r, "id").trim(), MiniJson.str(r, "titulo").trim(), MiniJson.str(r, "espacoNome").trim(),
+                MiniJson.str(r, "clienteNome").trim(), MiniJson.str(r, "versao").trim(), MiniJson.str(r, "atualizadoEm").trim(),
+                MiniJson.long(r, "tamanho"),
+            )
+        }.filter { it.id.isNotEmpty() && vistos.add(it.id) }
     }
 
-    fun parseProjetos(body: String): List<PainelProjeto> =
-        MiniJson.asList(obj(body)["projetos"]).mapNotNull { MiniJson.asObject(it) }.map { p ->
-            PainelProjeto(
-                MiniJson.str(p, "nome"), MiniJson.str(p, "numero"), MiniJson.str(p, "data"), MiniJson.str(p, "tema"), MiniJson.str(p, "tipo"),
-                aprovado = p["aprovado"] as? Boolean, temCru = p["temCru"] as? Boolean,
-            )
-        }.filter { it.nome.isNotBlank() }
-
-    fun parseProjeto(body: String): PainelProjetoDetalhe {
-        val p = MiniJson.asObject(obj(body)["projeto"])
-        val arqs = MiniJson.asObject(p?.get("arquivos"))
-        val rots = MiniJson.asList(arqs?.get("roteiros")).mapNotNull { MiniJson.asObject(it) }.map { f ->
-            PainelArquivo(
-                MiniJson.str(f, "id"), MiniJson.str(f, "nome"), MiniJson.str(f, "tipo"), MiniJson.long(f, "tamanho"),
-                MiniJson.str(f, "md5"), MiniJson.str(f, "alterado"), MiniJson.str(f, "numero"),
-            )
-        }.filter { it.id.isNotBlank() }
-        return PainelProjetoDetalhe(MiniJson.str(p, "nome"), rots)
+    /** Conteúdo: aceita o objeto direto ou embrulhado em {"roteiro": {…}}. Sem "texto" = erro (não grava vazio). */
+    fun parseRoteiro(body: String, idPedido: String): RoteiroConteudo {
+        var o = obj(body)
+        MiniJson.asObject(o["roteiro"])?.let { o = it }
+        val texto = o["texto"] as? String ?: throw PainelException("O painel não mandou o texto deste roteiro.")
+        val id = MiniJson.str(o, "id").trim().ifEmpty { idPedido }
+        if (id != idPedido) throw PainelException("O painel respondeu com outro roteiro. Tente de novo.")
+        return RoteiroConteudo(
+            id, PainelContract.decodeText(texto.toByteArray(Charsets.UTF_8)), MiniJson.str(o, "versao").trim(),
+            MiniJson.str(o, "titulo").trim(), MiniJson.str(o, "espacoNome").trim(),
+        )
     }
 
     /** Mensagem para o usuário: a do servidor ({"error": "..."}) ou uma explicação pelo código HTTP. */
@@ -191,60 +182,17 @@ class PainelClient(
         return r
     }
 
-    fun eu(): PainelEu = PainelParser.parseEu(getOk("eu").text())
+    /** Biblioteca: todos os roteiros acessíveis à chave (também usado pelo "Testar conexão"). */
+    fun roteiros(): List<RoteiroResumo> = PainelParser.parseLista(getOk("teleprompter").text())
 
-    fun projetos(space: String): List<PainelProjeto> =
-        PainelParser.parseProjetos(getOk("projetos?space=" + PainelContract.enc(space)).text())
-
-    fun projeto(space: String, nome: String): PainelProjetoDetalhe =
-        PainelParser.parseProjeto(getOk("projetos/" + PainelContract.enc(nome) + "?space=" + PainelContract.enc(space)).text())
-
-    /**
-     * Baixa o arquivo em fatias (Range) até o fim, junta e confere o MD5 (cabeçalho X-File-MD5 e o md5 da listagem).
-     */
-    fun baixar(fileId: String, expectedMd5: String = "", slice: Int = PainelContract.MAX_SLICE): ByteArray {
-        if (!Regex("^[A-Za-z0-9_-]{10,100}$").matches(fileId)) throw PainelException("Id de arquivo inválido.")
-        val sz = slice.coerceIn(1, PainelContract.MAX_SLICE)
-        val out = java.io.ByteArrayOutputStream()
-        var offset = 0L
-        var total = -1L
-        var headerMd5 = ""
-        var guard = 0
-        while (true) {
-            if (++guard > 10_000) throw PainelException("Download não terminou.")
-            val end = offset + sz - 1
-            val r = getOk("arquivos/" + PainelContract.enc(fileId) + "/baixar", mapOf("Range" to "bytes=" + offset + "-" + end))
-            r.header("X-File-MD5")?.trim()?.takeIf { it.isNotEmpty() }?.let { headerMd5 = it.lowercase() }
-            if (r.code == 200) {
-                // Arquivo inteiro numa resposta só.
-                out.reset(); out.write(r.body)
-                break
-            }
-            if (r.code != 206) throw PainelException("Resposta inesperada no download (" + r.code + ").", r.code)
-            val cr = parseContentRange(r.header("Content-Range")) ?: throw PainelException("Download sem Content-Range.")
-            if (cr.first != offset) throw PainelException("Fatia fora de ordem no download.")
-            if (r.body.size.toLong() != cr.second - cr.first + 1) throw PainelException("Fatia incompleta no download. Tente de novo.")
-            total = cr.third
-            out.write(r.body)
-            offset = cr.second + 1
-            if (offset >= total) break
-        }
-        val bytes = out.toByteArray()
-        if (total >= 0 && bytes.size.toLong() != total) throw PainelException("Download incompleto. Tente de novo.")
-        val local = PainelContract.md5Hex(bytes)
-        if (headerMd5.isNotEmpty() && headerMd5 != local) throw PainelException("O arquivo chegou corrompido (MD5 diferente). Tente de novo.")
-        if (expectedMd5.isNotBlank() && expectedMd5.lowercase() != local) throw PainelException("O arquivo mudou durante o download (MD5 diferente). Liste de novo e baixe outra vez.")
-        return bytes
+    /** Texto de um roteiro. */
+    fun roteiro(id: String): RoteiroConteudo {
+        if (!isValidId(id)) throw PainelException("Id de roteiro inválido.")
+        return PainelParser.parseRoteiro(getOk("teleprompter/" + PainelContract.enc(id)).text(), id)
     }
 
     companion object {
-        /** "bytes a-b/total" → (a, b, total). */
-        fun parseContentRange(v: String?): Triple<Long, Long, Long>? {
-            val m = Regex("^\\s*bytes\\s+(\\d+)-(\\d+)/(\\d+)\\s*$", RegexOption.IGNORE_CASE).find(v ?: return null) ?: return null
-            val a = m.groupValues[1].toLongOrNull() ?: return null
-            val b = m.groupValues[2].toLongOrNull() ?: return null
-            val t = m.groupValues[3].toLongOrNull() ?: return null
-            return if (b >= a && t > b) Triple(a, b, t) else null
-        }
+        private val ID_REGEX = Regex("^[A-Za-z0-9_.:-]{1,200}$")
+        fun isValidId(id: String): Boolean = ID_REGEX.matches(id) && !id.contains("..")
     }
 }

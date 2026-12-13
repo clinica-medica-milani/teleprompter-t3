@@ -71,6 +71,7 @@ import br.com.caetanomilani.telepromptert3.controller.AxisTracker
 import br.com.caetanomilani.telepromptert3.controller.Axes
 import br.com.caetanomilani.telepromptert3.controller.BindingMap
 import br.com.caetanomilani.telepromptert3.controller.PrompterAction
+import br.com.caetanomilani.telepromptert3.core.ConfigRoteiro
 import br.com.caetanomilani.telepromptert3.core.GuideMath
 import br.com.caetanomilani.telepromptert3.core.MirrorGesture
 import br.com.caetanomilani.telepromptert3.core.PinchMath
@@ -86,6 +87,7 @@ import br.com.caetanomilani.telepromptert3.data.PrompterSettings
 import br.com.caetanomilani.telepromptert3.data.ScriptStore
 import br.com.caetanomilani.telepromptert3.painel.Painel
 import br.com.caetanomilani.telepromptert3.painel.PainelCacheStore
+import br.com.caetanomilani.telepromptert3.ui.UpdateWarning
 import br.com.caetanomilani.telepromptert3.ui.Amber
 import br.com.caetanomilani.telepromptert3.ui.BigButton
 import br.com.caetanomilani.telepromptert3.ui.Blue
@@ -106,6 +108,8 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         const val EXTRA_MODE = "mode"
         const val MODE_RECORD = "record"
         const val MODE_SETTINGS = "settings"
+        /** Abre as Configurações da configuração PADRÃO (sem roteiro; prévia com texto de exemplo). */
+        const val EXTRA_DEFAULTS = "defaults"
         const val JUMP_DP = 120f
         const val REPEAT_FIRST_MS = 350L
         const val REPEAT_MS = 180L
@@ -115,6 +119,13 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
     }
 
     private lateinit var prefs: Prefs
+    /** Configuração PADRÃO x ajuste deste roteiro (v0.4.0, ver core/ConfigRoteiro). */
+    private lateinit var cfg: ConfigRoteiro
+    /** Id do roteiro cujas configurações são editadas aqui; null = editando a configuração PADRÃO. */
+    private var cfgId: String? = null
+    private var defaultsMode = false
+    /** Este roteiro já tem configuração própria (não segue mais o padrão)? */
+    private var adjusted by mutableStateOf(false)
     private lateinit var prompter: PrompterView
     private var bindings = BindingMap.defaults()
     private var settings by mutableStateOf(PrompterSettings())
@@ -123,6 +134,8 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
     private val recordMode: Boolean get() = nav.screen == ScreenNav.Screen.RECORD
     private var active by mutableStateOf(false)
     private var title by mutableStateOf("")
+    /** Roteiro do Painel cuja cópia está velha (o Painel tem versão nova): mostra o aviso piscando. */
+    private var outdated by mutableStateOf(false)
     /** Altura (ou largura, deitado) da prévia ao vivo na tela de Configurações: 30–70%, padrão 60%. */
     private var splitPct by mutableStateOf(SplitMath.DEFAULT_PCT)
     /** Guia (?) aberto por cima das Configurações: o texto fica pausado e o controle é ignorado. */
@@ -150,9 +163,13 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        settings = prefs.loadSettings()
+        cfg = prefs.configs()
+        defaultsMode = intent.getBooleanExtra(EXTRA_DEFAULTS, false)
+        cfgId = if (defaultsMode) null else intent.getStringExtra(EXTRA_SCRIPT_ID)
+        settings = cfg.efetiva(cfgId)
+        adjusted = cfg.ajustado(cfgId)
         bindings = prefs.loadBindings()
-        nav = ScreenNav.initial(openSettings = intent.getStringExtra(EXTRA_MODE) == MODE_SETTINGS)
+        nav = ScreenNav.initial(openSettings = defaultsMode || intent.getStringExtra(EXTRA_MODE) == MODE_SETTINGS)
 
         keepScreenOn()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -163,7 +180,9 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         window.setBackgroundDrawable(ColorDrawable(AColor.BLACK))
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
-        val (scriptTitle, scriptBody) = loadScript(intent.getStringExtra(EXTRA_SCRIPT_ID))
+        val (scriptTitle, scriptBody) =
+            if (defaultsMode) "Configuração PADRÃO (texto de exemplo)" to ScriptStore.SAMPLE_BODY
+            else loadScript(intent.getStringExtra(EXTRA_SCRIPT_ID))
         title = scriptTitle
         splitPct = prefs.loadPreviewSplit()
         prompter = PrompterView(this).apply {
@@ -187,7 +206,8 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
             val store = Painel.cacheStore(this)
             val meta = store.get(fileId)
             val body = store.readText(fileId)
-            return (meta?.title ?: "Roteiro do painel") to (body ?: missing)
+            outdated = meta?.desatualizado == true
+            return (meta?.linha ?: "Roteiro do painel") to (body ?: missing)
         }
         val sc = ScriptStore(this).get(id)
         return (sc?.title ?: "Texto") to (sc?.body ?: missing)
@@ -257,7 +277,8 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         val s = block(settings).sanitized()
         settings = s
         applySettings(s)
-        prefs.saveSettings(s)
+        cfg.salvar(cfgId, s) // roteiro: passa a ter configuração própria · padrão: muda só os não ajustados
+        if (cfgId != null) adjusted = true
     }
 
     private fun applySettings(s: PrompterSettings) {
@@ -363,7 +384,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
             PrompterAction.PLAY_PAUSE -> togglePlay()
             PrompterAction.SPEED_UP, PrompterAction.SPEED_DOWN -> {
                 // Vira a nova velocidade padrão na hora (persistida já, antes de qualquer outra coisa).
-                val next = SpeedControl.adjust(settings.speed, action == PrompterAction.SPEED_UP) { prefs.saveSpeedNow(it) }
+                val next = SpeedControl.adjust(settings.speed, action == PrompterAction.SPEED_UP) { cfg.salvar(cfgId, settings.copy(speed = it), now = true) }
                 update { it.copy(speed = next) }
                 prompter.showHud("Vel. " + next)
             }
@@ -425,7 +446,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
     override fun onGuideDragging(pct: Int) { prompter.showHud("Linha guia " + pct + "%") }
 
     override fun onGuideDragged(pct: Int) {
-        val p = GuideMath.finishDrag(pct) { prefs.saveGuideNow(it) } // commit síncrono
+        val p = GuideMath.finishDrag(pct) { cfg.salvar(cfgId, settings.copy(guidePct = it), now = true) } // commit síncrono
         update { it.copy(guidePct = p) } // mantém o slider sincronizado
         prompter.showHud("Linha guia " + p + "%")
     }
@@ -445,7 +466,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
     /** Gesto direcional de espelho: define (não alterna), salva na hora e o selo aparece mesmo sem mudança. */
     override fun onMirrorGesture(kind: MirrorGesture.Kind) {
         val (h, v) = MirrorGesture.apply(kind, settings.mirrorH, settings.mirrorV)
-        prefs.saveMirrorNow(h, v) // commit síncrono
+        cfg.salvar(cfgId, settings.copy(mirrorH = h, mirrorV = v), now = true) // commit síncrono
         update { it.copy(mirrorH = h, mirrorV = v) } // os switches das Configurações acompanham
         prompter.showHud(kind.hud)
     }
@@ -459,8 +480,8 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
     /** Soltou os dedos: grava na hora (commit síncrono) como novo padrão. */
     override fun onPinchEnd(axis: PinchMath.Axis) {
         when (axis) {
-            PinchMath.Axis.VERTICAL -> { prefs.saveFontNow(settings.fontSp); prompter.showHud("Letra " + settings.fontSp) }
-            PinchMath.Axis.HORIZONTAL -> { prefs.saveMarginNow(settings.marginPct); prompter.showHud("Margem " + settings.marginPct + "%") }
+            PinchMath.Axis.VERTICAL -> { cfg.salvar(cfgId, settings, now = true); prompter.showHud("Letra " + settings.fontSp) }
+            PinchMath.Axis.HORIZONTAL -> { cfg.salvar(cfgId, settings, now = true); prompter.showHud("Margem " + settings.marginPct + "%") }
             PinchMath.Axis.NONE -> Unit
         }
     }
@@ -526,6 +547,11 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
                 // Tela limpa: só a engrenagem (esquerda) e o Sair (direita); o selo fica centralizado abaixo deles.
                 CornerButton("⚙", Modifier.align(Alignment.TopStart)) { openSettingsFromRecord() }
                 CornerButton("Sair", Modifier.align(Alignment.TopEnd)) { handleExit(ScreenNav.exit(nav)) }
+                // Cópia velha: aviso embaixo, só com o texto PARADO (some enquanto roda para não atrapalhar a leitura).
+                if (outdated && !active) UpdateWarning(
+                    Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp),
+                    fontSize = 15,
+                )
             } else {
                 SettingsScreen(landscape)
             }
@@ -541,6 +567,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
     private fun SettingsScreen(landscape: Boolean) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             ActionBar()
+            if (outdated) UpdateWarning(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), fontSize = 13)
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val totalPx = with(LocalDensity.current) { (if (landscape) maxWidth else maxHeight).toPx() }
                 val previewW = splitPct / 100f
@@ -659,6 +686,26 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
         ) { Text(label, color = Color(0x99FFFFFF), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
     }
 
+    /** De onde vem esta configuração: PADRÃO, roteiro seguindo o padrão ou roteiro com configuração própria. */
+    @Composable
+    private fun ConfigOrigin() {
+        val (txt, cor) = when {
+            defaultsMode -> "Configuração PADRÃO: vale para todo roteiro novo e para os que nunca foram ajustados." to Amber
+            adjusted -> "Este roteiro tem configuração própria (não muda quando o padrão muda)." to Color(0xFF80D8FF)
+            else -> "Este roteiro segue o PADRÃO. Ao ajustar qualquer item, ele passa a ter configuração própria." to Dim
+        }
+        Text(txt, color = cor, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        if (!defaultsMode && adjusted) {
+            BigButton("↺ Voltar ao padrão", Gray, Modifier.fillMaxWidth().padding(top = 6.dp), 15) {
+                cfgId?.let { cfg.voltarAoPadrao(it) }
+                adjusted = false
+                settings = cfg.efetiva(null)
+                applySettings(settings)
+                prompter.showHud("Padrão")
+            }
+        }
+    }
+
     @Composable
     private fun Panel(modifier: Modifier) {
         val s = settings
@@ -667,6 +714,7 @@ class PrompterActivity : ComponentActivity(), PrompterView.Listener {
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                ConfigOrigin()
                 SliderRow("Tamanho da letra", "" + s.fontSp + " sp", s.fontSp, 24, 96) { v -> update { it.copy(fontSp = v) } }
                 SliderRow("Margens laterais (largura útil)", "" + s.marginPct + "% de cada lado", s.marginPct, 0, 35) { v -> update { it.copy(marginPct = v) } }
                 SliderRow("Velocidade", "" + s.speed, s.speed, 1, 100) { v -> update { it.copy(speed = v) } }
