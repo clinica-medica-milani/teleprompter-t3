@@ -56,7 +56,15 @@ import br.com.caetanomilani.telepromptert3.painel.Painel
 import br.com.caetanomilani.telepromptert3.painel.PainelContract
 import br.com.caetanomilani.telepromptert3.painel.PainelException
 import br.com.caetanomilani.telepromptert3.painel.PainelPrefs
-import br.com.caetanomilani.telepromptert3.painel.PainelSync
+import br.com.caetanomilani.telepromptert3.painel.PainelPush
+import br.com.caetanomilani.telepromptert3.painel.Sincronia
+import br.com.caetanomilani.telepromptert3.ui.ArtButton
+import androidx.compose.foundation.layout.width
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import br.com.caetanomilani.telepromptert3.ui.Amber
 import br.com.caetanomilani.telepromptert3.ui.BigButton
 import br.com.caetanomilani.telepromptert3.ui.Dim
@@ -95,6 +103,8 @@ class PainelActivity : ComponentActivity() {
     private var confirmDelete by mutableStateOf(false)
     /** Menu da engrenagem ⚙ (Testar conexão / Trocar chave / Apagar chave). */
     private var menuOpen by mutableStateOf(false)
+    /** Aviso imediato (push) já ligado neste celular? Mostrado no menu ⚙. */
+    private var pushLigado by mutableStateOf(false)
     /** Última lista do Painel (null = nunca consultada / sem chave). */
     private var remotos: List<RoteiroResumo>? = null
     private var lista by mutableStateOf(BibliotecaLogic.Lista(emptyList(), emptyList()))
@@ -108,10 +118,36 @@ class PainelActivity : ComponentActivity() {
         remotos = if (hasKey) Painel.cacheStore(this).loadLista() else null
         rebuildList()
         setContent { T3Theme { Screen() } }
-        if (hasKey) refresh(quiet = true)
+        // v0.4.3: atualização SEMPRE automática — ao abrir, ao voltar para a frente e a cada 2 min com a tela aberta
+        // (o ⟳ fica só de reserva). Qualquer consulta/baixa (worker de 15 min, push, tela inicial) recarrega a lista.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) { autoRefresh(); delay(Sincronia.APP_ABERTO_MS) }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { Painel.mudou.collect { reloadFromDisk() } }
+        }
     }
 
-    override fun onResume() { super.onResume(); rebuildList() }
+    /** Relê a última lista guardada e as cópias (depois de qualquer consulta ou baixa, de qualquer lugar do app). */
+    private fun reloadFromDisk() {
+        refreshKeyState()
+        remotos = if (hasKey) Painel.cacheStore(this).loadLista() else null
+        rebuildList()
+        pushLigado = PainelPush.ligado(this)
+    }
+
+    /** Consulta automática e silenciosa (só com chave; no máximo a cada 30 s). */
+    private fun autoRefresh() {
+        if (!hasKey || busy) return
+        val ctx = applicationContext
+        io.execute {
+            val r = try { Painel.consultarSeFaz(ctx) } catch (_: Exception) { null }
+            val e = r?.erro
+            if (e != null && !e.offline) runOnUiThread { error((e.message ?: "Falha ao consultar o painel.") + " Os roteiros já baixados continuam no celular.") }
+        }
+    }
 
     override fun onDestroy() { io.shutdownNow(); super.onDestroy() }
 
@@ -175,10 +211,10 @@ class PainelActivity : ComponentActivity() {
         return true
     }
 
-    /** "Testar conexão" e "Atualizar lista": a mesma consulta (GET teleprompter). */
+    /** "Testar conexão" e ⟳ (reserva): a mesma consulta (GET teleprompter), com mensagem. */
     private fun refresh(quiet: Boolean) {
         val ctx = applicationContext
-        bg({ PainelSync(Painel.client(ctx), Painel.cacheStore(ctx)).consultar() }) { r ->
+        bg({ Painel.consultarENotificar(ctx) }) { r ->
             val e = r.erro
             if (r.remotos != null) {
                 remotos = r.remotos
@@ -193,7 +229,7 @@ class PainelActivity : ComponentActivity() {
 
     private fun download(l: BibliotecaLogic.Linha) {
         val ctx = applicationContext
-        bg({ PainelSync(Painel.client(ctx), Painel.cacheStore(ctx)).download(l.id, l.remoto) }) { c ->
+        bg({ Painel.baixar(ctx, l.id, l.remoto) }) { c ->
             rebuildList()
             info("Baixado ✓ \"" + c.linha + "\" está no celular (em \"Baixados\") e funciona sem internet.")
         }
@@ -202,8 +238,9 @@ class PainelActivity : ComponentActivity() {
     // ---------------- Tela ----------------
 
     /**
-     * v0.4.2: tela ENXUTA, só para ver a relação e baixar. Barra: Voltar · título · ⟳ (atualizar lista) · ⚙ (menu com
-     * Testar conexão / Trocar chave / Apagar chave). Cada roteiro = uma linha (nome inteiro · equipe) + ícone ⬇.
+     * v0.4.2: tela ENXUTA, só para ver a relação e baixar. Barra: Voltar · título · ⟳ (reserva: a lista já se atualiza
+     * sozinha) · ⚙ (menu com Testar conexão / Trocar chave / Apagar chave). Cada roteiro = uma linha (nome inteiro ·
+     * equipe) + o botão-arte BAIXAR (v0.4.3).
      * Sem chave salva (ou "Trocar chave"), o campo da chave aparece direto no topo.
      */
     @Composable
@@ -215,11 +252,15 @@ class PainelActivity : ComponentActivity() {
                 Text("Roteiros do Painel", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
                 if (busy) CircularProgressIndicator(Modifier.padding(horizontal = 6.dp).size(20.dp), strokeWidth = 2.dp)
                 if (hasKey) {
-                    TinyIcon("⟳", "Atualizar a lista") { refresh(quiet = false) }
+                    TinyIcon("⟳", "Atualizar a lista agora (ela já se atualiza sozinha)") { refresh(quiet = false) }
                     Box {
                         TinyIcon("⚙", "Chave do Painel: testar, trocar ou apagar") { menuOpen = true }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(text = { Text("Chave salva: " + maskedKey, color = Dim, fontSize = 13.sp) }, onClick = {}, enabled = false)
+                            DropdownMenuItem(text = {
+                                Text(if (pushLigado) "Aviso imediato do Painel: ligado" else "Aviso imediato: aguardando o Painel (o app confere sozinho a cada 15 min)",
+                                    color = Dim, fontSize = 12.sp)
+                            }, onClick = {}, enabled = false)
                             DropdownMenuItem(text = { Text("Testar conexão") }, onClick = { menuOpen = false; refresh(quiet = false) })
                             DropdownMenuItem(text = { Text("Trocar chave") }, onClick = { menuOpen = false; editingKey = true; message = "" })
                             DropdownMenuItem(text = { Text("Apagar chave", color = Color(0xFFFF8A80)) }, onClick = { menuOpen = false; confirmDelete = true })
@@ -238,6 +279,7 @@ class PainelActivity : ComponentActivity() {
             title = { Text("Apagar a chave?") },
             text = { Text("A chave sai deste celular. Os roteiros já baixados continuam disponíveis offline.") },
             confirmButton = { TextButton(onClick = {
+                PainelPush.desligar(this)
                 vault.clear(); pp.clearAll(); Painel.cacheStore(this).forgetRemote(); RoteirosWorker.cancelar(this)
                 remotos = null; refreshKeyState(); rebuildList(); confirmDelete = false; info("Chave apagada deste celular.")
             }) { Text("Apagar", color = Color(0xFFFF8A80)) } },
@@ -264,7 +306,7 @@ class PainelActivity : ComponentActivity() {
             if (hasKey && !editingKey) {
                 if (l.topo.isEmpty()) item(key = "vazio_topo") {
                     Text(
-                        if (remotos == null) "Toque em ⟳ para ver os roteiros do Painel."
+                        if (remotos == null) "Buscando os roteiros do Painel…"
                         else "Nada novo para baixar.",
                         color = Dim, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp),
                     )
@@ -277,7 +319,7 @@ class PainelActivity : ComponentActivity() {
             }
             item(key = "rodape") {
                 Text(
-                    "Somente leitura: o app só consulta e baixa. Para gravar, use a tela inicial. Roteiro aprovado ou apagado no Painel sai desta lista, mas a cópia baixada continua no celular.",
+                    "Somente leitura: o app só consulta e baixa. A lista se atualiza sozinha. Para gravar, use a tela inicial. Roteiro aprovado ou apagado no Painel some daqui e do celular na atualização seguinte.",
                     color = Color(0xFF707070), fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp)
                 )
             }
@@ -317,38 +359,29 @@ class PainelActivity : ComponentActivity() {
     }
 
     /**
-     * Um roteiro = uma linha: nome inteiro · equipe (quebra em mais linhas se precisar) + ícone ⬇.
-     * Em cima (a baixar): texto branco. Em Baixados: cinza e menor. Versão nova: aviso piscando compacto embaixo.
-     * Fora do Painel: sem ⬇ (não dá para baixar de novo), com a nota "fora do Painel".
+     * Um roteiro = uma linha: nome inteiro · equipe (quebra em mais linhas se precisar) + botão-arte BAIXAR (v0.4.3,
+     * colorido, no estilo das outras artes). Em cima (a baixar): texto branco e botão grande. Em Baixados: cinza,
+     * menor, e o BAIXAR (baixar de novo) menor e apagado. Versão nova: aviso piscando compacto embaixo.
      */
     @Composable
     private fun Linha(r: BibliotecaLogic.Linha, baixado: Boolean) {
         val velho = r.estado == BibliotecaLogic.Estado.DESATUALIZADO
-        val fora = r.estado == BibliotecaLogic.Estado.FORA_DO_PAINEL
-        Column(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    r.texto + if (fora) "  · fora do Painel" else "",
+                    r.texto,
                     color = if (baixado) Color(0xFF8A8A8A) else Color.White,
                     fontSize = if (baixado) 13.sp else 15.sp,
                     fontWeight = if (baixado) FontWeight.Normal else FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f).padding(vertical = 4.dp),
+                    modifier = Modifier.weight(1f).padding(vertical = 4.dp, horizontal = 2.dp),
                 )
-                if (!fora) TinyIconColor("⬇", if (baixado) Color(0xFF8A8A8A) else Color(0xFF80D8FF),
-                    (if (velho) "Baixar a nova versão de " else if (baixado) "Baixar de novo " else "Baixar ") + r.texto) { download(r) }
+                ArtButton(R.drawable.btn_baixar,
+                    (if (velho) "Baixar a nova versão de " else if (baixado) "Baixar de novo " else "Baixar ") + r.texto,
+                    Modifier.padding(start = 8.dp, top = 3.dp, bottom = 3.dp).width(if (baixado) 96.dp else 128.dp),
+                    aspect = 2f, discreto = baixado) { download(r) }
             }
             if (velho) UpdateWarning(Modifier.padding(bottom = 4.dp), text = BibliotecaLogic.AVISO_CURTO, fontSize = 12, compact = true)
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF1E1E1E)))
         }
-    }
-
-    @Composable
-    private fun TinyIconColor(symbol: String, color: Color, description: String, onClick: () -> Unit) {
-        Box(
-            Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
-                .clickable(role = Role.Button, onClickLabel = description) { onClick() }
-                .semantics { contentDescription = description },
-            contentAlignment = Alignment.Center,
-        ) { Text(symbol, color = color, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
     }
 }

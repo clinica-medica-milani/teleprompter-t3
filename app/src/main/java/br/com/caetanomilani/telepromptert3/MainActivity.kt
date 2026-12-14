@@ -72,11 +72,22 @@ import br.com.caetanomilani.telepromptert3.data.Script
 import br.com.caetanomilani.telepromptert3.painel.CachedScript
 import br.com.caetanomilani.telepromptert3.painel.Painel
 import br.com.caetanomilani.telepromptert3.painel.PainelException
-import br.com.caetanomilani.telepromptert3.painel.PainelSync
+import br.com.caetanomilani.telepromptert3.painel.Sincronia
+import br.com.caetanomilani.telepromptert3.ui.animacoesDoSistema
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.lerp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import br.com.caetanomilani.telepromptert3.painel.BibliotecaLogic
 import br.com.caetanomilani.telepromptert3.painel.KeyVault
 import br.com.caetanomilani.telepromptert3.painel.PainelPrefs
-import br.com.caetanomilani.telepromptert3.painel.RoteirosWorker
 import br.com.caetanomilani.telepromptert3.ui.UpdateWarning
 import android.Manifest
 import android.content.pm.PackageManager
@@ -122,6 +133,8 @@ class MainActivity : ComponentActivity() {
     /** Índice: id do único roteiro aberto (null = todos fechados). Ver core/Acordeao. */
     private var aberto by mutableStateOf<String?>(null)
     private var painelBusy by mutableStateOf(false)
+    /** Roteiros novos no Painel ainda não baixados: o ☁ pisca enquanto for > 0. */
+    private var novosPainel by mutableStateOf(0)
     private var painelMsg by mutableStateOf("")
     private val io: ExecutorService = Executors.newSingleThreadExecutor()
     private val dateFmt = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR"))
@@ -137,8 +150,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         store = ScriptStore(this)
         store.ensureSample(this)
-        // Consulta periódica (1 h, com internet) só quando há chave do painel.
-        if (KeyVault(this).hasKey()) RoteirosWorker.agendar(this)
+        // v0.4.3: atualização SEMPRE automática (o usuário nunca precisa tocar em nada): consulta o Painel ao abrir,
+        // ao voltar para a frente e a cada 2 min com a tela aberta; com o app fechado, o worker de 15 min (T3App) e o
+        // push. Qualquer consulta/baixa, de onde vier, recarrega a lista.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) { autoCheck(); delay(Sincronia.APP_ABERTO_MS) }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { Painel.mudou.collect { reload() } }
+        }
         setContent {
             T3Theme {
                 Box(Modifier.fillMaxSize()) {
@@ -155,13 +177,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume(); reload()
-        if (KeyVault(this).hasKey()) {
-            maybeAskNotifications()
-            // Ao abrir o app: confere a lista do Painel (no máximo a cada 2 min) e notifica atualizações/novos.
-            val pp = PainelPrefs(this)
-            val now = System.currentTimeMillis()
-            if (now - pp.lastCheck() > AUTO_CHECK_MS) { pp.setLastCheck(now); checkUpdates(auto = true) }
-        }
+        if (KeyVault(this).hasKey()) maybeAskNotifications()
     }
 
     private fun maybeAskNotifications() {
@@ -182,48 +198,21 @@ class MainActivity : ComponentActivity() {
         if (limpo != g) p.saveGravados(limpo) // roteiro apagado: esquece a marca
         secoes = Indice.montar(l, textos, limpo)
         temPainel = l.isNotEmpty()
+        novosPainel = if (KeyVault(this).hasKey()) BibliotecaLogic.novosParaBaixar(Painel.cacheStore(this).loadLista(), l) else 0
         ajustados = ids.filter { cfg.ajustado(it) }.toSet()
         aberto = Acordeao.validar(aberto, ids) // apagado: fecha
     }
 
     override fun onDestroy() { io.shutdownNow(); super.onDestroy() }
 
-    private companion object { const val AUTO_CHECK_MS = 2 * 60_000L }
-
     /**
-     * Consulta a lista do Painel (GET teleprompter), marca as cópias desatualizadas / fora do Painel e mostra as
-     * notificações. Sem internet: usa as cópias salvas. [auto] = consulta silenciosa ao abrir o app.
+     * Consulta automática e silenciosa da lista do Painel (só com chave; no máximo a cada 30 s): marca as cópias
+     * desatualizadas, apaga as que saíram do Painel e notifica roteiro novo/atualizado. A tela recarrega pelo
+     * [Painel.mudou]. Sem internet: nada muda, valem as cópias salvas.
      */
-    private fun checkUpdates(auto: Boolean = false) {
-        if (painelBusy) return
-        painelBusy = true; if (!auto) painelMsg = "Verificando atualizações no painel…"
+    private fun autoCheck() {
         val ctx = applicationContext
-        io.execute {
-            var importante = false // na consulta automática, só mostra a mensagem se houver novidade
-            val msg = try {
-                if (Painel.client(ctx) == null) "Sem chave do painel: usando as cópias salvas no celular."
-                else {
-                    val r = Painel.consultarENotificar(ctx)
-                    val e = r.erro
-                    if (e != null) (if (e.offline) "Sem internet (ou painel fora do ar): usando as cópias salvas no celular." else e.message ?: "Falha ao consultar o painel.")
-                    else {
-                        val locais = Painel.cacheStore(ctx).list()
-                        val velhos = locais.count { it.desatualizado }
-                        val fora = locais.count { !it.noPainel }
-                        val novos = BibliotecaLogic.montar(r.remotos, locais).topo.count { it.estado == BibliotecaLogic.Estado.NAO_BAIXADO }
-                        importante = velhos > 0 || novos > 0
-                        (if (velhos > 0) "" + velhos + " com versão nova no Painel." else "Baixados em dia ✓") +
-                            (if (novos > 0) " " + novos + " para baixar em \"Roteiros do Painel\"." else "") +
-                            (if (fora > 0) " " + fora + " não está(ão) mais no Painel (a cópia do celular continua)." else "")
-                    }
-                }
-            } catch (e: Exception) { "Falha ao consultar o painel." }
-            runOnUiThread {
-                painelBusy = false
-                if (!auto || importante) painelMsg = msg
-                reload()
-            }
-        }
+        io.execute { try { Painel.consultarSeFaz(ctx) } catch (_: Exception) { } }
     }
 
     /** Baixar nova versão: baixa de novo do painel e substitui a cópia. */
@@ -233,9 +222,7 @@ class MainActivity : ComponentActivity() {
         val ctx = applicationContext
         io.execute {
             val msg = try {
-                val store = Painel.cacheStore(ctx)
-                PainelSync(Painel.client(ctx) ?: throw PainelException("Configure a chave do painel primeiro."), store)
-                    .download(c.id, store.loadLista()?.firstOrNull { it.id == c.id })
+                Painel.baixar(ctx, c.id, Painel.cacheStore(ctx).loadLista()?.firstOrNull { it.id == c.id })
                 "Atualizado ✓ \"" + c.linha + "\""
             } catch (e: PainelException) { e.message ?: "Falha ao atualizar." } catch (e: Exception) { "Falha ao atualizar." }
             runOnUiThread { painelBusy = false; painelMsg = msg; reload() }
@@ -287,7 +274,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 12.dp, vertical = 8.dp)) {
             // ---- Barra superior fixa (em paisagem, tudo numa linha só, para sobrar altura para a lista) ----
             val icons: @Composable () -> Unit = {
-                SmallIcon("☁", "Roteiros do Painel") { startActivity(Intent(this@MainActivity, PainelActivity::class.java)) }
+                CloudIcon(novosPainel) { startActivity(Intent(this@MainActivity, PainelActivity::class.java)) }
                 SmallIcon("🔧", "Diagnóstico do controle") { startActivity(Intent(this@MainActivity, DiagnosticActivity::class.java)) }
                 HelpButton(Modifier.padding(start = 6.dp), size = 40.dp) { guideOpen = true }
             }
@@ -327,10 +314,7 @@ class MainActivity : ComponentActivity() {
             LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 if (temPainel) {
                     item(key = "hdr_painel") {
-                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Do Painel", color = Amber, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).semantics { heading() })
-                            TextButton(onClick = { checkUpdates() }) { Text(if (painelBusy) "Verificando…" else "Verificar atualizações", color = Color(0xFF80D8FF), fontSize = 14.sp) }
-                        }
+                        Text("Do Painel", color = Amber, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp).semantics { heading() })
                     }
                     items(sec.doPainel, key = { "p_" + it.id }) { c -> PainelItem(landscape, c, gravado = false) }
                 }
@@ -354,7 +338,7 @@ class MainActivity : ComponentActivity() {
             AlertDialog(
                 onDismissRequest = { removingPainel = null },
                 title = { Text("Apagar do celular?") },
-                text = { Text("\"" + c.linha + "\" sai só deste celular, junto com a configuração dele. Nada é apagado no Painel" + (if (c.noPainel) "; dá para baixar de novo depois." else ". Atenção: ele não está mais no Painel, então não dá para baixar de novo.")) },
+                text = { Text("\"" + c.linha + "\" sai só deste celular, junto com a configuração dele. Nada é apagado no Painel; dá para baixar de novo depois.") },
                 confirmButton = { TextButton(onClick = {
                     Painel.cacheStore(this).remove(c.id); Prefs(this).configs().esquecer(c.scriptId); removingPainel = null; reload()
                 }) { Text("Apagar", color = Color(0xFFFF8A80)) } },
@@ -385,10 +369,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun PainelItem(landscape: Boolean, c: CachedScript, gravado: Boolean) = RoteiroCard(
         landscape, c.linha, "Baixado em " + dateFmt.format(Date(c.baixadoEm)), c.scriptId,
-        badges = listOfNotNull(
-            if (!c.noPainel) "fora do Painel" to Color(0xFF555555) else null,
-            if (c.editado) "editado" to Color(0xFF6D4C41) else null,
-        ),
+        badges = listOfNotNull(if (c.editado) "editado" to Color(0xFF6D4C41) else null),
         gravado = gravado,
         outdated = c.desatualizado,
         onUpdate = { updateFromPainel(c) },
@@ -420,6 +401,32 @@ class MainActivity : ComponentActivity() {
             Text(t, color = Color(0xFF9E9E9E), fontSize = 15.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 10.dp).semantics { heading() })
             Box(Modifier.weight(1f).height(1.dp).background(Color(0xFF555555)))
+        }
+    }
+
+    /**
+     * Ícone ☁ (Roteiros do Painel). v0.4.3: com roteiro NOVO ainda não baixado, ele PISCA (fundo laranja que pulsa,
+     * devagar) e mostra quantos são; para de piscar quando não houver mais nenhum para baixar.
+     * Com "Remover animações" ligado no Android, fica aceso parado.
+     */
+    @Composable
+    private fun CloudIcon(novos: Int, onClick: () -> Unit) {
+        val desc = if (novos > 0) "Roteiros do Painel: " + novos + (if (novos == 1) " roteiro novo para baixar" else " roteiros novos para baixar") else "Roteiros do Painel"
+        if (novos <= 0) { SmallIcon("☁", desc, onClick); return }
+        val animar = remember { animacoesDoSistema(this) }
+        val a = if (animar) rememberInfiniteTransition(label = "nuvem")
+            .animateFloat(0f, 1f, infiniteRepeatable(tween(650, easing = LinearEasing), RepeatMode.Reverse), label = "pisca").value else 1f
+        Box(
+            Modifier.padding(start = 4.dp).size(48.dp).clip(RoundedCornerShape(12.dp))
+                .background(lerp(Color(0xFF3A1A00), Color(0xFFFF6D00), a))
+                .border(2.dp, Amber, RoundedCornerShape(12.dp))
+                .clickable(role = Role.Button, onClickLabel = desc) { onClick() }
+                .semantics { contentDescription = desc },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("☁", fontSize = 22.sp, color = Color.White)
+            Text(if (novos > 9) "9+" else novos.toString(), color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopEnd).padding(2.dp).background(Amber, RoundedCornerShape(8.dp)).padding(horizontal = 4.dp))
         }
     }
 
@@ -470,6 +477,9 @@ class MainActivity : ComponentActivity() {
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // Gravados (v0.4.3): ✔ verde = "validado, já gravei".
+                if (gravado) Text("✔", color = if (open) Color(0xFF1B5E20) else Color(0xFF43A047), fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(end = 8.dp).semantics { contentDescription = "Validado, já gravei" })
                 // Nome INTEIRO (quebra em mais linhas se precisar) · equipe — igual à linha da tela do Painel.
                 Text(title, color = if (open) Color.Black else if (gravado) Color(0xFF9A9A9A) else Color.White,
                     fontSize = if (gravado) 15.sp else 17.sp, fontWeight = if (gravado) FontWeight.SemiBold else FontWeight.Bold,

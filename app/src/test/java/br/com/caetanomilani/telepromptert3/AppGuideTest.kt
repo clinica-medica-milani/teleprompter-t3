@@ -72,9 +72,10 @@ class AppGuideTest {
     @Test fun painelELocais() {
         val p = section("Roteiros do Painel").items.joinToString("\n")
         listOf("+ NOVO TEXTO", "ícone ☁", "CALIBRAR CONTROLE", "GRAVAR", "TELEPROMPTER", "EDITAR TEXTO", "APAGAR", "pede confirmação", "Meus textos", "selo \"editado\"", "barra fica amarela", "só um aberto por vez", "pa_", "Testar conexão", "Trocar chave", "Apagar chave", "Gerar chave",
-            "Lista única", "Jejum e insulina · Cuco", "ícone ⬇", "\"Baixados\"", "baixa de novo", "engrenagem ⚙", "Já gravei", "\"Gravados\"", "Voltar para a lista", "nome inteiro", "rola sozinha", "\"Do Painel\"",
+            "Lista única", "Jejum e insulina · Cuco", "botão colorido BAIXAR", "\"Baixados\"", "baixa de novo", "nuvem ☁ fica piscando", "✔ verde", "só reserva", "engrenagem ⚙", "Já gravei", "\"Gravados\"", "Voltar para a lista", "nome inteiro", "rola sozinha", "\"Do Painel\"",
             "Roteiro atualizado no Painel — o baixado está velho, baixe a nova versão", "Baixar nova versão", "Gravar",
-            "Notificações", "1 hora", "Remover animações", "fora do Painel", "Sem internet",
+            "Notificações", "Roteiro novo", "nunca precisa tocar para atualizar", "15 minutos", "mesmo com o app fechado", "aviso imediato",
+            "some também do celular", "Gravados", "Remover animações", "Sem internet, nada é apagado",
             "STORY", "PRÉ-VÍDEO", "VÍDEO", "PÓS-VÍDEO", "CORTE", "com o // no fim", "logo na linha de baixo", "\"-\"", "formato antigo",
             "só LÊ")
             .forEach { assertTrue(it, p.contains(it)) }
@@ -89,7 +90,7 @@ class AppGuideTest {
 
     @Test fun guiaNaoFalaDoFluxoAntigoDeParceiros() {
         val t = all()
-        listOf("apelido", "Abrir projetos", "projetos em desenvolvimento", "teleprompter….txt", "Remover do celular", "não são editados", "vira o novo padrão", "\"Take 1\"", "não aparece")
+        listOf("apelido", "Abrir projetos", "projetos em desenvolvimento", "teleprompter….txt", "Remover do celular", "não são editados", "vira o novo padrão", "\"Take 1\"", "não aparece", "fora do Painel", "1 hora", "Verificar atualizações", "ícone ⬇")
             .forEach { assertFalse(it, t.contains(it)) }
     }
 

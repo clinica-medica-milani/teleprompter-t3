@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Fase 3 (v0.3.0): internet SÓ para ler o painel (HTTPS, somente GET). Sem backup de nada. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- v0.4.0: avisar "Roteiro atualizado / novo" (pedido com explicação antes, Android 13+). -->
+    <!-- v0.4.3: o Firebase Messaging acrescenta sozinho WAKE_LOCK e c2dm RECEIVE (necessárias ao push). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
+        android:name=".T3App"
         android:allowBackup="false"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -54,5 +57,22 @@
             android:exported="false"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection|touchscreen"
             android:windowSoftInputMode="stateAlwaysHidden" />
+
+        <!-- v0.4.3: aviso imediato do Painel (push por tópico). Só liga quando o Painel mandar a configuração
+             na lista de roteiros; até lá o Firebase nem é iniciado (sem token, sem contato com o Google). -->
+        <service
+            android:name=".painel.T3PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
+        <!-- O Firebase é iniciado à mão (T3App/PainelPush) com a configuração vinda do Painel, não por arquivo no APK. -->
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            tools:node="remove" />
     </application>
 </manifest>

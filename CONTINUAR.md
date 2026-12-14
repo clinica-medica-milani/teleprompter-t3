@@ -1,12 +1,29 @@
 # CONTINUAR — Teleprompter T3 (estado em 13/12/2026)
 
 ## Onde estamos
-- **Publicada: v0.4.2** (versionCode 14) — GitHub Release "Latest", tag `v0.4.2`.
-  APK: https://github.com/drcaetanomilani/teleprompter-t3/releases/download/v0.4.2/teleprompter-t3-v0.4.2.apk (1.428.065 bytes;
-  o tamanho repete por causa do preenchimento da assinatura), cópia em `/workspace/teleprompter-desview/releases/`
-  com `notes-v0.4.2.md`. Assinatura conferida (SHA-256 `8b05f947…4e4c847`). **159 testes JVM, 0 falhas.**
+- **Publicada: v0.4.3** (versionCode 15) — GitHub Release "Latest", tag `v0.4.3`.
+  APK: https://github.com/drcaetanomilani/teleprompter-t3/releases/download/v0.4.3/teleprompter-t3-v0.4.3.apk (≈1,76 MB, maior
+  por causa do Firebase Messaging), cópia em `/workspace/teleprompter-desview/releases/` com `notes-v0.4.3.md`.
+  Assinatura conferida (SHA-256 `8b05f947…4e4c847`). **165 testes JVM, 0 falhas.**
 - Painel (PR #89): lista `{"roteiros":[…]}`, item sem envelope, `id` = 24 hex, `versao` igual na lista e no item,
   404 fora da chave, 401 sem chave. Títulos comparados como o `tpTitulo` do Painel (letras e dígitos, sem acento/caixa).
+- **Push do Painel: PR #90** (https://github.com/drcaetanomilani/painel-caetanomilani/pull/90, branch `teleprompter-push-app`,
+  worktree `/workspace/analise-painel-0009-0010/wt-teleprompter-push`). SEM merge e SEM deploy: exige OK do Caetano.
+  Passos: registrar o app Android no Firebase `caetanomilani-4ff6e` (hoje só há o app WEB), `TP_PUSH_APP_ID`/`TP_PUSH_API_KEY`
+  em `functions/.env`, juntar e publicar `api`. O APK v0.4.3 liga o push sozinho (sem APK novo). O `main` local do painel
+  continua em 73e3e94 (nunca resetar nem dar push nele).
+
+## v0.4.3 — o que mudou
+- Atualização SEMPRE automática: ao abrir/voltar, a cada 2 min com a tela aberta, worker de 15 min (UPDATE troca o de 1 h)
+  e push. Saiu "Verificar atualizações"; ⟳ do Painel = reserva.
+- Roteiro novo: notificação (abre a tela do Painel) + ☁ piscando com o número; para quando não houver novo não baixado.
+- Push FCM por tópico com configuração vinda do Painel (`push` na lista); nada no APK; Firebase iniciado à mão; sem `push`
+  o app sai dos tópicos e segue só com as consultas. Viabilidade: OK; depende do deploy do PR #90.
+- Roteiro que saiu do Painel: a cópia é APAGADA na consulta seguinte (inclusive editada e cópias v0.3.x), com config própria,
+  marca de Gravado e notificação. Decisão: preferência do Caetano (não ficar roteiro velho). Sem internet nada é apagado.
+  Atenção: trocar para uma chave com outros espaços apaga as cópias que não estão na biblioteca dessa chave.
+- BAIXAR: arte nova `btn_baixar.webp` (gerador em `/workspace/teleprompter-desview/botoes-v040/baixar-gerador.py`).
+- Gravados: ✔ verde na barra.
 
 ## v0.4.2 — o que mudou
 - Tela principal: nome inteiro na barra; ao abrir, rola até o roteiro caber (BringIntoViewRequester); paisagem com barra

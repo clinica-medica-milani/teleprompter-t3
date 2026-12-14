@@ -22,8 +22,8 @@ android {
         applicationId = "br.com.caetanomilani.telepromptert3"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.4.2"
+        versionCode = 15
+        versionName = "0.4.3"
     }
 
     signingConfigs {
@@ -63,8 +63,14 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
-    // v0.4.0: consulta periódica da lista de roteiros do Painel (notificações sem Firebase).
+    // Consulta automática da lista de roteiros do Painel (v0.4.3: a cada 15 min em segundo plano, o mínimo do Android).
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // v0.4.3: aviso imediato por push (Firebase Cloud Messaging, por tópico). A configuração NÃO fica no APK:
+    // vem do próprio Painel na lista de roteiros ("push"); sem ela, o app segue só com a consulta automática.
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-messaging")
+    // O Firebase traz um androidx.fragment antigo; a versão atual evita o bug de permissões do ActivityResult.
+    implementation("androidx.fragment:fragment:1.8.5")
 
     testImplementation("junit:junit:4.13.2")
 }

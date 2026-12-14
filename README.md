@@ -4,6 +4,16 @@ App Android de Teleprompter dedicado para o **Desview T3** (celular com tela AMO
 
 Feito sob medida para o Dr. Caetano Milani, substituindo o app oficial (com anúncios, tela que apaga e ajustes travados).
 
+## Novidades da v0.4.3 (atualização sempre automática, roteiro novo com ☁ piscando, push, BAIXAR e ✔ nos Gravados)
+
+- **Atualização automática:** consulta o Painel ao abrir, ao voltar para a frente (`repeatOnLifecycle(RESUMED)`), a cada 2 min com a tela inicial/do Painel aberta e a cada **15 min** em segundo plano (WorkManager, antes 1 h; `ExistingPeriodicWorkPolicy.UPDATE`). Mínimo de 30 s entre consultas (`painel/Sincronia`). Uma consulta por vez (`Painel.consultarENotificar`), e as telas recarregam por `Painel.mudou`. O "Verificar atualizações" saiu; o ⟳ ficou como reserva.
+- **Roteiro novo:** notificação "Roteiro novo" (toque abre a tela do Painel) e ☁ piscando com o número de novos (`BibliotecaLogic.novosParaBaixar`); para quando todos estão baixados.
+- **Push (FCM por tópico):** a configuração vem do Painel em `GET teleprompter` → `push` (`painel/PushConfig`). Nada vai no APK: o Firebase é iniciado à mão (`T3App`/`PainelPush`, `FirebaseInitProvider` removido, auto-init desligado). Inscrições pelo `PushLogic.plano`. `T3PushService` relê a lista ao receber o push. Sem `push`, o app funciona só com as consultas. O app continua só com GET no Painel.
+- **Roteiro que saiu do Painel:** na consulta seguinte, a cópia é apagada do celular (`applyRemote` → `removidos`), junto com a configuração própria, a marca de Gravado e a notificação. Acabou o estado "fora do Painel".
+- **Tela do Painel:** botão-arte **BAIXAR** (`btn_baixar.webp`, 2:1). Em Baixados ele aparece menor e em cinza (`ArtButton(discreto = true)`). O menu ⚙ mostra se o aviso imediato está ligado.
+- **Gravados:** ✔ verde ("validado, já gravei") na barra.
+- Guia "?" atualizado. 165 testes JVM (novos: push, sincronia, novos, saíram).
+
 ## Novidades da v0.4.2 (Já gravei, nome inteiro, rolagem até o roteiro aberto e tela do Painel enxuta)
 
 - **Tela principal:** barra com o nome inteiro (sem reticências) · equipe; ao abrir, a lista rola até o roteiro caber inteiro (`BringIntoViewRequester`); em paisagem a barra superior virou uma linha só e a grade do roteiro aberto tem 240 dp.

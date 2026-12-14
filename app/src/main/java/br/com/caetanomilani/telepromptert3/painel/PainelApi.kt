@@ -63,6 +63,9 @@ data class RoteiroResumo(
     }
 }
 
+/** Resposta de `GET teleprompter`: os roteiros + (se o Painel já publicou o aviso imediato) a configuração do push. */
+data class Biblioteca(val roteiros: List<RoteiroResumo>, val push: PushConfig? = null)
+
 /** Conteúdo de um roteiro (`GET teleprompter/<id>`). */
 data class RoteiroConteudo(val id: String, val texto: String, val versao: String, val titulo: String = "", val espacoNome: String = "")
 
@@ -80,13 +83,18 @@ object PainelParser {
     private fun obj(body: String): Map<String, Any?> =
         MiniJson.asObject(parse(body)) ?: throw PainelException("Resposta inesperada do painel.")
 
-    /** Lista de roteiros: aceita {"roteiros":[…]}, {"itens":[…]}, {"items":[…]} ou um array puro. Itens sem id são ignorados. */
-    fun parseLista(body: String): List<RoteiroResumo> {
+    /**
+     * Lista de roteiros: aceita {"roteiros":[…]}, {"itens":[…]}, {"items":[…]} ou um array puro. Itens sem id são ignorados.
+     * v0.4.3: o objeto pode trazer também "push" (configuração do aviso imediato); inválida ou ausente = null.
+     */
+    fun parseBiblioteca(body: String): Biblioteca {
         val root = parse(body)
+        var push: PushConfig? = null
         val arr: List<Any?> = when (root) {
             is List<*> -> MiniJson.asList(root)
             is Map<*, *> -> {
                 val o = MiniJson.asObject(root)!!
+                push = PushConfig.fromMap(MiniJson.asObject(o["push"]))
                 val k = listOf("roteiros", "itens", "items", "teleprompter", "teleprompters").firstOrNull { o[it] is List<*> }
                     ?: throw PainelException("Resposta inesperada do painel (sem a lista de roteiros).")
                 MiniJson.asList(o[k])
@@ -94,14 +102,18 @@ object PainelParser {
             else -> throw PainelException("Resposta inesperada do painel (sem a lista de roteiros).")
         }
         val vistos = HashSet<String>()
-        return arr.mapNotNull { MiniJson.asObject(it) }.map { r ->
+        val roteiros = arr.mapNotNull { MiniJson.asObject(it) }.map { r ->
             RoteiroResumo(
                 MiniJson.str(r, "id").trim(), MiniJson.str(r, "titulo").trim(), MiniJson.str(r, "espacoNome").trim(),
                 MiniJson.str(r, "clienteNome").trim(), MiniJson.str(r, "versao").trim(), MiniJson.str(r, "atualizadoEm").trim(),
                 MiniJson.long(r, "tamanho"),
             )
         }.filter { it.id.isNotEmpty() && vistos.add(it.id) }
+        return Biblioteca(roteiros, push)
     }
+
+    /** Só a lista de roteiros (usado também para reler a lista guardada no celular). */
+    fun parseLista(body: String): List<RoteiroResumo> = parseBiblioteca(body).roteiros
 
     /** Conteúdo: aceita o objeto direto ou embrulhado em {"roteiro": {…}}. Sem "texto" = erro (não grava vazio). */
     fun parseRoteiro(body: String, idPedido: String): RoteiroConteudo {
@@ -182,8 +194,8 @@ class PainelClient(
         return r
     }
 
-    /** Biblioteca: todos os roteiros acessíveis à chave (também usado pelo "Testar conexão"). */
-    fun roteiros(): List<RoteiroResumo> = PainelParser.parseLista(getOk("teleprompter").text())
+    /** Biblioteca: todos os roteiros acessíveis à chave + configuração do push (também usado pelo "Testar conexão"). */
+    fun biblioteca(): Biblioteca = PainelParser.parseBiblioteca(getOk("teleprompter").text())
 
     /** Texto de um roteiro. */
     fun roteiro(id: String): RoteiroConteudo {

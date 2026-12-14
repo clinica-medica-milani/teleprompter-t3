@@ -42,14 +42,21 @@ $ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs app/build/output
   = config PADRÃO) e lista rolável "Do Painel" (cópias baixadas) + "Meus textos" (`scripts.json`); cada cartão com grade 2x2 de
   artes GRAVAR · TELEPROMPTER (config do roteiro) / EDITAR TEXTO · APAGAR (confirmação). Desde a v0.4.1 cada roteiro é
   uma barra retrátil (acordeão, `core/Acordeao`): só uma aberta (amarela) mostra a grade; fechada = nome inteiro · equipe + aviso.
-  v0.4.2: "Já gravei" → seção cinza "Gravados" no fim (`core/Indice`, prefs `t3_gravados`); abrir rola até caber. Artes: `res/drawable-nodpi/btn_*.webp`
-  (originais em `/workspace/teleprompter-desview/botoes-v040/`), via `ui/ArtButton`. Consulta o Painel ao abrir (máx. 1x/2 min).
-- `PainelActivity` — só a relação: LISTA ÚNICA da biblioteca (`GET teleprompter`), linha "<titulo> · <espacoNome>" + ícone ⬇;
+  v0.4.2: "Já gravei" → seção cinza "Gravados" no fim (`core/Indice`, prefs `t3_gravados`; v0.4.3: ✔ verde); abrir rola até caber.
+  v0.4.3: ☁ PISCA (com o número) enquanto houver roteiro novo não baixado (`BibliotecaLogic.novosParaBaixar`). Artes: `res/drawable-nodpi/btn_*.webp`
+  (originais em `/workspace/teleprompter-desview/botoes-v040/`), via `ui/ArtButton`. Atualização SEMPRE automática (v0.4.3, `painel/Sincronia`): ao abrir/voltar e a cada
+  2 min com a tela inicial ou do Painel aberta (mín. 30 s entre consultas), worker de 15 min em segundo plano e push.
+- `PainelActivity` — só a relação: LISTA ÚNICA da biblioteca (`GET teleprompter`), linha "<titulo> · <espacoNome>" + botão-arte BAIXAR (`btn_baixar`, 2:1; discreto em Baixados);
   em cima desatualizados (aviso) e não baixados; abaixo da linha cinza "Baixados" (cinza, menor). Engrenagem ⚙ = menu
-  Testar conexão / Trocar chave / Apagar chave; ⟳ atualiza; sem chave, o campo aparece direto. Sem botão Gravar.
+  Testar conexão / Trocar chave / Apagar chave (+ estado do aviso imediato); ⟳ = reserva; sem chave, o campo aparece direto. Sem botão Gravar.
+- Roteiro que SAI do Painel (aprovado/apagado): a consulta seguinte APAGA a cópia (`PainelCacheStore.applyRemote` → `removidos`) e
+  `Painel.esquecerRemovidos` limpa config própria, marca de Gravado e notificação. Não existe mais "fora do Painel".
+- Push (v0.4.3): `painel/PushConfig` (config vinda em `GET teleprompter` → "push"; NADA no APK), `painel/PainelPush` (Firebase
+  iniciado à mão, `FirebaseInitProvider` removido, auto-init desligado; tópicos via `PushLogic.plano`; `T3PushService` relê a lista),
+  `T3App` (init + agenda o worker). Lado do painel: branch `teleprompter-push-app` (CLAUDE.md §103 do painel), sem deploy até OK do Caetano.
 - Painel v0.4.0: `painel/PainelApi` (`roteiros()`, `roteiro(id)`), `painel/PainelCache` (`CachedScript` com `versao`,
   `versaoPainel`, `noPainel`, `editado`; `BibliotecaLogic` = estados/lista/avisos puros; `PainelSync.consultar/download`),
-  `painel/RoteirosWorker` (WorkManager 1 h com rede + `RoteiroNotifier`, canal "roteiros_painel", sem Firebase).
+  `painel/RoteirosWorker` (WorkManager 15 min com rede, UPDATE; `agora()` = consulta única pós-push + `RoteiroNotifier`, canal "roteiros_painel"; "Roteiro novo" abre a tela do Painel).
 - Config por roteiro: `core/ConfigRoteiro` — padrão = chaves antigas de `t3_prefs`; ajuste = JSON por id em
   `t3_config_roteiros`. Só roteiro nunca ajustado segue o padrão; "Voltar ao padrão" nas Configurações do roteiro.
 - Formato do roteiro: `core/RoteiroFormato` (STORY/PRÉ-VÍDEO/VÍDEO/PÓS-VÍDEO, CORTE, takes `//` VISÍVEIS, um parágrafo por linha sem espaço extra (v0.4.1), "-" → "—";

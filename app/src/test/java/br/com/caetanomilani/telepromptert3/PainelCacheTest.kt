@@ -25,8 +25,8 @@ class PainelCacheTest {
     private val key = "pa_" + "B".repeat(30)
 
     private fun r(id: String, v: String, t: String = "T$id", e: String = "Cuco") = RoteiroResumo(id, t, e, "", v)
-    private fun c(id: String, v: String, painel: String = v, noPainel: Boolean = true, em: Long = 1) =
-        CachedScript(id, "T$id", "Cuco", v, em, versaoPainel = painel, noPainel = noPainel)
+    private fun c(id: String, v: String, painel: String = v, em: Long = 1) =
+        CachedScript(id, "T$id", "Cuco", v, em, versaoPainel = painel)
 
     /** Servidor falso da biblioteca: [lista] e [textos] podem mudar durante o teste; [online] = false simula sem internet. */
     private class Server {
@@ -51,15 +51,13 @@ class PainelCacheTest {
     }
 
     @Test fun estadosDaLinha() {
-        assertEquals(Estado.NAO_BAIXADO, BibliotecaLogic.estado(r("a", "1"), null, true))
-        assertEquals(Estado.BAIXADO, BibliotecaLogic.estado(r("a", "1"), c("a", "1"), true))
-        assertEquals(Estado.BAIXADO, BibliotecaLogic.estado(r("a", "1"), c("a", "1").copy(versao = "1"), true))
-        assertEquals(Estado.DESATUALIZADO, BibliotecaLogic.estado(r("a", "2"), c("a", "1"), true))
-        assertEquals(Estado.FORA_DO_PAINEL, BibliotecaLogic.estado(null, c("a", "1"), true))
-        // sem internet: vale o que ficou guardado
-        assertEquals(Estado.DESATUALIZADO, BibliotecaLogic.estado(null, c("a", "1", painel = "2"), false))
-        assertEquals(Estado.BAIXADO, BibliotecaLogic.estado(null, c("a", "1"), false))
-        assertEquals(Estado.FORA_DO_PAINEL, BibliotecaLogic.estado(null, c("a", "1", noPainel = false), false))
+        assertEquals(Estado.NAO_BAIXADO, BibliotecaLogic.estado(r("a", "1"), null))
+        assertEquals(Estado.BAIXADO, BibliotecaLogic.estado(r("a", "1"), c("a", "1")))
+        assertEquals(Estado.BAIXADO, BibliotecaLogic.estado(r("a", "1"), c("a", "1").copy(versao = "1")))
+        assertEquals(Estado.DESATUALIZADO, BibliotecaLogic.estado(r("a", "2"), c("a", "1")))
+        // sem lista do Painel agora (sem internet): vale o que ficou guardado na cópia
+        assertEquals(Estado.DESATUALIZADO, BibliotecaLogic.estado(null, c("a", "1", painel = "2")))
+        assertEquals(Estado.BAIXADO, BibliotecaLogic.estado(null, c("a", "1")))
         // versão em branco nunca acusa "desatualizado"
         assertFalse(BibliotecaLogic.versaoMudou("1", "")); assertFalse(BibliotecaLogic.versaoMudou("", "2"))
         assertFalse(BibliotecaLogic.versaoMudou("abc", "ABC"))
@@ -72,9 +70,8 @@ class PainelCacheTest {
         // em cima: desatualizado primeiro, depois não baixado
         assertEquals(listOf("velho", "novo"), l.topo.map { it.id })
         assertEquals(listOf(Estado.DESATUALIZADO, Estado.NAO_BAIXADO), l.topo.map { it.estado })
-        // Baixados: em dia + os que saíram do Painel (continuam utilizáveis)
-        assertEquals(listOf("emdia", "apagado"), l.baixados.map { it.id })
-        assertEquals(Estado.FORA_DO_PAINEL, l.baixados[1].estado)
+        // Baixados: só os em dia; o que saiu do Painel ("apagado") não aparece mais (v0.4.3: é apagado na consulta)
+        assertEquals(listOf("emdia"), l.baixados.map { it.id })
         assertTrue(l.baixados.all { it.baixado })
         assertEquals("Tnovo · Cuco", l.topo[1].texto)
     }
@@ -120,14 +117,13 @@ class PainelCacheTest {
         assertTrue(q.offline); assertTrue(q.erro!!.offline)
         assertEquals("VIDEO novo", store.readText("r1"))
 
-        // 6) aprovado/apagado no Painel: some da lista, cópia continua em Baixados marcada "fora do Painel"
+        // 6) aprovado/apagado no Painel (v0.4.3): na consulta seguinte some da lista E do celular (cópia e texto)
         srv.online = true; srv.lista.clear()
         q = sync.consultar()
+        assertEquals(listOf("r1"), q.removidos.map { it.id })
         val l = BibliotecaLogic.montar(q.remotos, store.list())
-        assertTrue(l.topo.isEmpty())
-        assertEquals(Estado.FORA_DO_PAINEL, l.baixados.single().estado)
-        assertFalse(store.get("r1")!!.noPainel)
-        assertEquals("VIDEO novo", store.readText("r1"))
+        assertTrue(l.topo.isEmpty() && l.baixados.isEmpty())
+        assertNull(store.get("r1")); assertNull(store.readText("r1"))
     }
 
     @Test fun listaGuardadaParaUsoOffline() {
@@ -192,13 +188,53 @@ class PainelCacheTest {
         val dir = File(tmp.root, "c").apply { mkdirs() }
         File(dir, "index.json").writeText("{lixo")
         assertTrue(PainelCacheStore(dir).list().isEmpty())
-        // cópia baixada pela v0.3.x (projeto/arquivo): continua abrindo, marcada como fora do Painel
+        // cópia baixada pela v0.3.x (projeto/arquivo): continua abrindo enquanto não houver consulta
         File(dir, "index.json").writeText("""[{"space":"S","projeto":"0011 - Sono","fileId":"file_abc_123","nome":"roteiro_1 - teleprompter.txt","md5":"m","alterado":"","baixadoEm":5}]""")
         File(dir, "file_abc_123.txt").writeText("TAKE 1\nOi")
         val s = PainelCacheStore(dir)
         val old = s.list().single()
-        assertEquals("file_abc_123", old.id); assertFalse(old.noPainel); assertFalse(old.desatualizado)
+        assertEquals("file_abc_123", old.id); assertFalse(old.desatualizado)
         assertEquals("TAKE 1\nOi", s.readText(old.id))
-        assertEquals(Estado.FORA_DO_PAINEL, BibliotecaLogic.montar(listOf(r("r1", "1")), s.list()).baixados.single().estado)
+        assertEquals(Estado.BAIXADO, BibliotecaLogic.montar(null, s.list()).baixados.single().estado)
+        // ...e, como não existe na biblioteca nova, sai na primeira consulta com sucesso
+        assertEquals(listOf("file_abc_123"), s.applyRemote(listOf(r("r1", "1"))).map { it.id })
+        assertTrue(s.list().isEmpty()); assertNull(s.readText("file_abc_123"))
+    }
+
+    /** v0.4.3: ☁ pisca enquanto houver roteiro NOVO não baixado; para quando todos estiverem no celular. */
+    @Test fun novosParaBaixarFazANuvemPiscar() {
+        val remotos = listOf(r("a", "1"), r("b", "1"), r("c", "2"))
+        assertEquals(0, BibliotecaLogic.novosParaBaixar(null, emptyList())) // sem lista (sem chave/nunca consultado)
+        assertEquals(3, BibliotecaLogic.novosParaBaixar(remotos, emptyList()))
+        assertEquals(1, BibliotecaLogic.novosParaBaixar(remotos, listOf(c("a", "1"), c("c", "1")))) // "c" desatualizado não conta como novo
+        assertEquals(0, BibliotecaLogic.novosParaBaixar(remotos, listOf(c("a", "1"), c("b", "1"), c("c", "1"))))
+        assertEquals(0, BibliotecaLogic.novosParaBaixar(emptyList(), listOf(c("a", "1"))))
+    }
+
+    /** v0.4.3: o que saiu da biblioteca do Painel (aprovado/apagado) é apagado do celular; o resto fica intacto. */
+    @Test fun roteiroQueSaiuDoPainelSomeDoCelular() {
+        assertEquals(listOf("x"), BibliotecaLogic.sairam(listOf(r("a", "1")), listOf(c("a", "1"), c("x", "1"))).map { it.id })
+        assertTrue(BibliotecaLogic.sairam(listOf(r("a", "1")), listOf(c("a", "1"))).isEmpty())
+
+        val srv = Server().apply { lista.add(Triple("r1", "v1", "UM")); lista.add(Triple("r2", "v1", "DOIS")) }
+        val store = PainelCacheStore(File(tmp.root, "sai"))
+        val sync = PainelSync(PainelClient(key, srv.transport), store)
+        sync.consultar(); sync.download("r1"); sync.download("r2")
+        store.updateText("r2", "DOIS editado") // até a cópia editada sai (preferência: não ficar roteiro velho)
+        srv.lista.removeAt(1)
+        // sem internet: nada é apagado
+        srv.online = false
+        assertTrue(sync.consultar().removidos.isEmpty()); assertEquals(2, store.list().size)
+        srv.online = true
+        val q = sync.consultar()
+        assertEquals(listOf("r2"), q.removidos.map { it.id })
+        assertEquals("painel:r2", q.removidos.single().scriptId) // para esquecer configuração e marca de Gravado
+        assertEquals(listOf("r1"), store.list().map { it.id })
+        assertEquals("UM", store.readText("r1")); assertNull(store.readText("r2"))
+        assertEquals(listOf("r1"), store.loadLista()!!.map { it.id })
+        // biblioteca vazia (todos aprovados): sai tudo
+        srv.lista.clear()
+        assertEquals(listOf("r1"), sync.consultar().removidos.map { it.id })
+        assertTrue(store.list().isEmpty())
     }
 }

@@ -4,8 +4,9 @@ import java.io.File
 
 /**
  * Roteiro do Painel guardado no celular (cópia offline, somente leitura).
- * [versao] = versão baixada; [versaoPainel] = última versão vista na lista do Painel ("" = ainda não conferido);
- * [noPainel] = false quando a última lista (com sucesso) do Painel não trouxe mais este roteiro.
+ * [versao] = versão baixada; [versaoPainel] = última versão vista na lista do Painel ("" = ainda não conferido).
+ * v0.4.3: quando o roteiro sai da biblioteca do Painel (projeto aprovado ou apagado), a cópia é apagada na consulta
+ * seguinte (ver [PainelCacheStore.applyRemote]); não existe mais cópia "fora do Painel".
  */
 data class CachedScript(
     val id: String,
@@ -15,19 +16,18 @@ data class CachedScript(
     val baixadoEm: Long,
     val atualizadoEm: String = "",
     val versaoPainel: String = "",
-    val noPainel: Boolean = true,
     /** Texto alterado neste celular (EDITAR TEXTO). Baixar de novo substitui pela versão do Painel. */
     val editado: Boolean = false,
 ) {
     /** O Painel tem uma versão diferente da baixada: a cópia do celular está velha. */
-    val desatualizado: Boolean get() = noPainel && BibliotecaLogic.versaoMudou(versao, versaoPainel)
+    val desatualizado: Boolean get() = BibliotecaLogic.versaoMudou(versao, versaoPainel)
     /** Id usado para abrir no teleprompter (separado dos textos avulsos). */
     val scriptId: String get() = PainelCacheStore.ID_PREFIX + id
     val linha: String get() = RoteiroResumo.linha(titulo, espacoNome)
 
     fun toMap(): Map<String, Any?> = linkedMapOf(
         "id" to id, "titulo" to titulo, "espacoNome" to espacoNome, "versao" to versao, "baixadoEm" to baixadoEm,
-        "atualizadoEm" to atualizadoEm, "versaoPainel" to versaoPainel, "noPainel" to noPainel, "editado" to editado,
+        "atualizadoEm" to atualizadoEm, "versaoPainel" to versaoPainel, "editado" to editado,
     )
 
     companion object {
@@ -35,13 +35,14 @@ data class CachedScript(
             val id = MiniJson.str(m, "id")
             if (id.isNotBlank()) return CachedScript(
                 id, MiniJson.str(m, "titulo"), MiniJson.str(m, "espacoNome"), MiniJson.str(m, "versao"), MiniJson.long(m, "baixadoEm"),
-                MiniJson.str(m, "atualizadoEm"), MiniJson.str(m, "versaoPainel"), m["noPainel"] != false, m["editado"] == true,
+                MiniJson.str(m, "atualizadoEm"), MiniJson.str(m, "versaoPainel"), m["editado"] == true,
             )
-            // Cópia baixada pela v0.3.x (projeto/arquivo): continua utilizável, mas não existe na biblioteca nova.
+            // Cópia baixada pela v0.3.x (projeto/arquivo): abre enquanto não houver consulta; como não existe na
+            // biblioteca nova, sai na primeira consulta com sucesso (igual a um roteiro que saiu do Painel).
             val antigo = MiniJson.str(m, "fileId"); if (antigo.isBlank()) return null
             return CachedScript(
                 antigo, MiniJson.str(m, "nome").ifBlank { "Roteiro" }, MiniJson.str(m, "projeto"), MiniJson.str(m, "md5"),
-                MiniJson.long(m, "baixadoEm"), MiniJson.str(m, "alterado"), "", noPainel = false,
+                MiniJson.long(m, "baixadoEm"), MiniJson.str(m, "alterado"), "",
             )
         }
     }
@@ -57,8 +58,6 @@ object BibliotecaLogic {
         DESATUALIZADO,
         /** Baixado e igual ao Painel (ou sem como conferir agora). */
         BAIXADO,
-        /** Baixado, mas não está mais no Painel (aprovado/apagado): a cópia continua utilizável. */
-        FORA_DO_PAINEL,
     }
 
     data class Linha(val id: String, val titulo: String, val equipe: String, val estado: Estado, val remoto: RoteiroResumo?, val local: CachedScript?) {
@@ -69,7 +68,6 @@ object BibliotecaLogic {
     data class Lista(val topo: List<Linha>, val baixados: List<Linha>)
 
     const val AVISO = "Roteiro atualizado no Painel — o baixado está velho, baixe a nova versão"
-    const val FORA = "Não está mais no Painel (a cópia do celular continua)"
     /** Versão curta do [AVISO] para a barra fechada do índice (uma linha). */
     const val AVISO_CURTO = "Versão nova no Painel — baixe a nova versão"
 
@@ -77,14 +75,10 @@ object BibliotecaLogic {
     fun versaoMudou(baixada: String, painel: String): Boolean =
         baixada.isNotBlank() && painel.isNotBlank() && !baixada.equals(painel, ignoreCase = true)
 
-    fun estado(remoto: RoteiroResumo?, local: CachedScript?, online: Boolean): Estado = when {
+    /** [remoto] null = sem lista do Painel agora (sem internet/sem chave): vale o que ficou guardado na cópia. */
+    fun estado(remoto: RoteiroResumo?, local: CachedScript?): Estado = when {
         local == null -> Estado.NAO_BAIXADO
-        !online -> when {
-            !local.noPainel -> Estado.FORA_DO_PAINEL
-            local.desatualizado -> Estado.DESATUALIZADO
-            else -> Estado.BAIXADO
-        }
-        remoto == null -> Estado.FORA_DO_PAINEL
+        remoto == null -> if (local.desatualizado) Estado.DESATUALIZADO else Estado.BAIXADO
         versaoMudou(local.versao, remoto.versao) -> Estado.DESATUALIZADO
         else -> Estado.BAIXADO
     }
@@ -93,23 +87,37 @@ object BibliotecaLogic {
      * Monta a lista única.
      * @param remotos lista do Painel (ordem do Painel) ou null quando não há como consultar (sem internet/sem chave):
      *   aí vale o que ficou guardado da última consulta.
-     * Em cima: desatualizados (primeiro) e não baixados. Em "Baixados": os em dia e os que saíram do Painel.
+     * Em cima: desatualizados (primeiro) e não baixados. Em "Baixados": os em dia.
+     * Com a lista do Painel, cópia que não está nela não aparece (ela saiu do Painel e é apagada na consulta).
      */
     fun montar(remotos: List<RoteiroResumo>?, locais: List<CachedScript>): Lista {
         val porId = locais.associateBy { it.id }
-        val online = remotos != null
         val linhas = ArrayList<Linha>()
-        remotos?.forEach { r ->
+        if (remotos != null) remotos.forEach { r ->
             val l = porId[r.id]
-            linhas.add(Linha(r.id, r.titulo.ifBlank { l?.titulo ?: "" }, r.equipe.ifBlank { l?.espacoNome ?: "" }, estado(r, l, true), r, l))
-        }
-        val idsRemotos = remotos?.map { it.id }?.toSet() ?: emptySet()
-        locais.filter { it.id !in idsRemotos }.sortedByDescending { it.baixadoEm }.forEach { l ->
-            linhas.add(Linha(l.id, l.titulo, l.espacoNome, estado(null, l, online), null, l))
+            linhas.add(Linha(r.id, r.titulo.ifBlank { l?.titulo ?: "" }, r.equipe.ifBlank { l?.espacoNome ?: "" }, estado(r, l), r, l))
+        } else locais.sortedByDescending { it.baixadoEm }.forEach { l ->
+            linhas.add(Linha(l.id, l.titulo, l.espacoNome, estado(null, l), null, l))
         }
         val topo = linhas.filter { it.estado == Estado.DESATUALIZADO } + linhas.filter { it.estado == Estado.NAO_BAIXADO }
-        val baixados = linhas.filter { it.estado == Estado.BAIXADO || it.estado == Estado.FORA_DO_PAINEL }
+        val baixados = linhas.filter { it.estado == Estado.BAIXADO }
         return Lista(topo, baixados)
+    }
+
+    /**
+     * Roteiros NOVOS ainda não baixados (estão na lista do Painel e não no celular): enquanto houver algum, o ícone ☁
+     * da tela inicial pisca. [remotos] null (nunca consultado / sem chave) = 0.
+     */
+    fun novosParaBaixar(remotos: List<RoteiroResumo>?, locais: List<CachedScript>): Int {
+        if (remotos == null) return 0
+        val ids = locais.map { it.id }.toSet()
+        return remotos.count { it.id !in ids }
+    }
+
+    /** Cópias que SAÍRAM da biblioteca do Painel (projeto aprovado ou apagado): não estão na lista recebida agora. */
+    fun sairam(remotos: List<RoteiroResumo>, locais: List<CachedScript>): List<CachedScript> {
+        val ids = remotos.map { it.id }.toSet()
+        return locais.filter { it.id !in ids }
     }
 
     // ---------------- Notificações ----------------
@@ -212,27 +220,29 @@ class PainelCacheStore(private val dir: File, private val now: () -> Long = { Sy
         val versao = c.versao.ifBlank { r?.versao ?: "" }.ifBlank { PainelContract.md5Hex(c.texto.toByteArray(Charsets.UTF_8)) }
         val e = CachedScript(
             c.id, c.titulo.ifBlank { r?.titulo ?: antigo?.titulo ?: "" }, c.espacoNome.ifBlank { r?.equipe ?: antigo?.espacoNome ?: "" },
-            versao, now(), r?.atualizadoEm ?: "", versaoPainel = versao, noPainel = true,
+            versao, now(), r?.atualizadoEm ?: "", versaoPainel = versao,
         )
         writeAtomic(bodyFile(c.id), c.texto)
         saveIndex(list().filterNot { it.id == c.id } + e)
         return e
     }
 
-    /** Atualiza nas cópias o que a lista do Painel diz (versão atual, nome, se ainda está lá). */
+    /**
+     * Atualiza nas cópias o que a lista do Painel diz (versão atual, nome) e APAGA do celular as cópias que saíram do
+     * Painel (projeto aprovado ou apagado: já foram gravadas; assim não fica roteiro velho). Devolve as apagadas.
+     */
     @Synchronized
-    fun applyRemote(remotos: List<RoteiroResumo>) {
+    fun applyRemote(remotos: List<RoteiroResumo>): List<CachedScript> {
         val porId = remotos.associateBy { it.id }
         val l = list()
-        if (l.isEmpty()) return
-        saveIndex(l.map { c ->
-            val r = porId[c.id]
-            if (r == null) c.copy(noPainel = false)
-            else c.copy(
-                noPainel = true, versaoPainel = r.versao,
-                titulo = r.titulo.ifBlank { c.titulo }, espacoNome = r.equipe.ifBlank { c.espacoNome },
-            )
+        if (l.isEmpty()) return emptyList()
+        val sairam = BibliotecaLogic.sairam(remotos, l)
+        sairam.forEach { bodyFile(it.id).delete() }
+        saveIndex(l.filter { it.id in porId }.map { c ->
+            val r = porId.getValue(c.id)
+            c.copy(versaoPainel = r.versao, titulo = r.titulo.ifBlank { c.titulo }, espacoNome = r.equipe.ifBlank { c.espacoNome })
         })
+        return sairam
     }
 
     /** EDITAR TEXTO numa cópia do Painel: muda só o texto deste celular (nada vai para o Painel). */
@@ -285,23 +295,30 @@ class PainelCacheStore(private val dir: File, private val now: () -> Long = { Sy
 /** Fluxos de rede + cópias (sem Android): consultar a lista e baixar. */
 class PainelSync(private val client: PainelClient?, private val store: PainelCacheStore) {
 
-    /** Resultado de uma consulta à lista. [remotos] null = não deu para consultar (ver [erro]); vale o guardado. */
-    data class Consulta(val remotos: List<RoteiroResumo>?, val erro: PainelException?, val avisos: List<BibliotecaLogic.Aviso>) {
+    /**
+     * Resultado de uma consulta à lista. [remotos] null = não deu para consultar (ver [erro]); vale o guardado.
+     * [removidos] = cópias apagadas porque saíram do Painel; [push] = configuração do aviso imediato (null = Painel sem push).
+     */
+    data class Consulta(
+        val remotos: List<RoteiroResumo>?, val erro: PainelException?, val avisos: List<BibliotecaLogic.Aviso>,
+        val removidos: List<CachedScript> = emptyList(), val push: PushConfig? = null,
+    ) {
         val offline: Boolean get() = remotos == null
     }
 
     /**
-     * Busca a lista do Painel, guarda para uso offline, marca nas cópias versão nova / "não está mais no Painel"
-     * e calcula as notificações (atualizado / novo) sem repetir.
+     * Busca a lista do Painel, guarda para uso offline, marca nas cópias a versão nova, apaga as cópias que saíram
+     * do Painel e calcula as notificações (atualizado / novo) sem repetir.
      */
     fun consultar(): Consulta {
         val c = client ?: return Consulta(null, PainelException("Configure a chave do painel primeiro."), emptyList())
-        val remotos = try { c.roteiros() } catch (e: PainelException) { return Consulta(null, e, emptyList()) }
+        val b = try { c.biblioteca() } catch (e: PainelException) { return Consulta(null, e, emptyList()) }
+        val remotos = b.roteiros
         store.saveLista(remotos)
-        store.applyRemote(remotos)
+        val removidos = store.applyRemote(remotos)
         val (avisos, mem) = BibliotecaLogic.avisos(remotos, store.list(), store.loadMemoria())
         store.saveMemoria(mem)
-        return Consulta(remotos, null, avisos)
+        return Consulta(remotos, null, avisos, removidos, b.push)
     }
 
     /** Baixa (ou baixa de novo) um roteiro e guarda a cópia. */

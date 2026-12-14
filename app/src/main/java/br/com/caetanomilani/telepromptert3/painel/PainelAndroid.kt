@@ -3,6 +3,9 @@ package br.com.caetanomilani.telepromptert3.painel
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import br.com.caetanomilani.telepromptert3.data.Prefs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import java.io.File
 import java.io.IOException
 import java.net.URL
@@ -128,14 +131,51 @@ object Painel {
     fun cacheStore(ctx: Context) = PainelCacheStore(File(ctx.filesDir, "painel"))
     fun client(ctx: Context): PainelClient? = KeyVault(ctx).load()?.let { PainelClient(it, UrlTransport()) }
 
+    /** Muda a cada consulta/baixa (automática, pelo push ou à mão): as telas abertas recarregam sozinhas. */
+    val mudou = MutableStateFlow(0L)
+    /** Uma consulta/baixa por vez (tela, worker de 15 min e push podem chegar juntos). */
+    private val trava = Any()
+
     /**
-     * Consulta a lista do Painel (rede: chamar FORA da thread principal), atualiza as cópias e mostra as
-     * notificações de roteiro atualizado / novo. Usado pelo worker periódico e ao abrir o app.
+     * Consulta a lista do Painel (rede: chamar FORA da thread principal), atualiza as cópias, apaga as que saíram do
+     * Painel (com a configuração e a marca de Gravado delas), mostra as notificações de roteiro atualizado / novo e
+     * liga/ajusta o aviso imediato (push). Usado pelo worker, pelo push e pelas telas.
      */
-    fun consultarENotificar(ctx: Context): PainelSync.Consulta {
+    fun consultarENotificar(ctx: Context): PainelSync.Consulta = synchronized(trava) {
         val app = ctx.applicationContext
+        PainelPrefs(app).setLastCheck(System.currentTimeMillis())
         val r = PainelSync(client(app), cacheStore(app)).consultar()
+        if (r.removidos.isNotEmpty()) esquecerRemovidos(app, r.removidos)
         r.avisos.forEach { RoteiroNotifier.show(app, it) }
-        return r
+        if (r.remotos != null) PainelPush.aplicar(app, r.push)
+        mudou.update { it + 1 }
+        r
+    }
+
+    /** Consulta automática: só com chave e se a última foi há mais de [minimo] ms. null = não consultou agora. */
+    fun consultarSeFaz(ctx: Context, minimo: Long = Sincronia.MINIMO_MS): PainelSync.Consulta? {
+        val app = ctx.applicationContext
+        if (!KeyVault(app).hasKey()) return null
+        if (!Sincronia.deveConsultar(System.currentTimeMillis(), PainelPrefs(app).lastCheck(), minimo)) return null
+        return consultarENotificar(app)
+    }
+
+    /** Baixa (ou baixa de novo) um roteiro; some a notificação de "roteiro novo/atualizado" dele. */
+    fun baixar(ctx: Context, id: String, resumo: RoteiroResumo?): CachedScript = synchronized(trava) {
+        val app = ctx.applicationContext
+        val c = PainelSync(client(app), cacheStore(app)).download(id, resumo)
+        RoteiroNotifier.cancelar(app, id)
+        mudou.update { it + 1 }
+        c
+    }
+
+    /** Roteiro que saiu do Painel: além da cópia (já apagada), esquece a configuração própria e a marca de Gravado. */
+    private fun esquecerRemovidos(app: Context, removidos: List<CachedScript>) {
+        val p = Prefs(app)
+        val ids = removidos.map { it.scriptId }.toSet()
+        ids.forEach { p.configs().esquecer(it) }
+        val g = p.loadGravados()
+        if (g.keys.any { it in ids }) p.saveGravados(g.filterKeys { it !in ids })
+        removidos.forEach { RoteiroNotifier.cancelar(app, it.id) }
     }
 }

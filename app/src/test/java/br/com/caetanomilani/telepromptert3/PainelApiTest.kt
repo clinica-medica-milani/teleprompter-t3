@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PainelApiTest {
@@ -146,7 +147,7 @@ class PainelApiTest {
             }
         }
         val c = PainelClient(key, f)
-        assertEquals("A", c.roteiros().single().titulo)
+        assertEquals("A", c.biblioteca().roteiros.single().titulo)
         assertEquals(PainelContract.BASE + "teleprompter", f.calls.last().second)
         assertEquals("oi", c.roteiro("r1").texto)
         assertEquals(PainelContract.BASE + "teleprompter/r1", f.calls.last().second)
@@ -162,7 +163,7 @@ class PainelApiTest {
             else json(200, """{"id":"$id","titulo":"Jejum e insulina","espacoNome":"Cuco","clienteNome":"Dr. Caetano Milani","versao":"a1b2c3d4e5f60718","atualizadoEm":"2026-12-13T18:00:00.000Z","tamanho":321,"texto":"STORY\n-\nCORTE\nPRÉ-VÍDEO\n-\nCORTE\nVÍDEO\nOi //\nCORTE\nPÓS-VÍDEO\n-\n"}""")
         }
         val c = PainelClient(key, f)
-        val r = c.roteiros().single()
+        val r = c.biblioteca().roteiros.single()
         assertEquals("Jejum e insulina · Cuco", r.linha); assertEquals(321L, r.tamanho)
         val t = c.roteiro(r.id)
         assertEquals(PainelContract.BASE + "teleprompter/" + id, f.calls.last().second) // id hex: nada a codificar
@@ -172,10 +173,28 @@ class PainelApiTest {
 
     @Test fun semChave401EIdInvalido() {
         val f = Fake { _, _, _ -> json(401, "") }
-        try { PainelClient(key, f).roteiros(); fail() } catch (e: PainelException) { assertEquals(401, e.code); assertEquals("Chave inválida ou revogada.", e.message) }
+        try { PainelClient(key, f).biblioteca(); fail() } catch (e: PainelException) { assertEquals(401, e.code); assertEquals("Chave inválida ou revogada.", e.message) }
         for (bad in listOf("", "../x", "a/b", "a b", "..")) {
             try { PainelClient(key, f).roteiro(bad); fail("aceitou " + bad) } catch (_: PainelException) {}
         }
         assertEquals(1, f.calls.size)
+    }
+
+    /** v0.4.3: a lista pode trazer "push" (aviso imediato). Sem ele, ou inválido, o app segue só com a consulta automática. */
+    @Test fun listaComConfiguracaoDoPush() {
+        val push = """"push":{"appId":"1:684769968378:android:0a1b2c3d4e5f6a7b","apiKey":"AIzaSy${"A".repeat(33)}","projectId":"caetanomilani-4ff6e","topicos":["tp_0123456789abcdef","tp_0123456789abcdef","TP_RUIM","tp_fedcba9876543210"]}"""
+        val b = PainelParser.parseBiblioteca("""{"roteiros":[{"id":"r1","titulo":"A"}],$push}""")
+        assertEquals(listOf("r1"), b.roteiros.map { it.id })
+        val p = b.push!!
+        assertEquals("684769968378", p.senderId)
+        assertEquals(listOf("tp_0123456789abcdef", "tp_fedcba9876543210"), p.topicos) // repetido e estranho ignorados, em ordem
+        assertNull(PainelParser.parseBiblioteca("""{"roteiros":[]}""").push)
+        assertNull(PainelParser.parseBiblioteca("""[{"id":"r1"}]""").push)
+        // configuração estranha = sem push (nunca quebra a lista)
+        assertNull(PainelParser.parseBiblioteca("""{"roteiros":[],"push":{"appId":"x","apiKey":"y","projectId":"z","topicos":["tp_0123456789abcdef"]}}""").push)
+        assertNull(PainelParser.parseBiblioteca("""{"roteiros":[],"push":{"appId":"1:684769968378:android:0a1b2c3d","apiKey":"AIzaSy${"A".repeat(33)}","projectId":"caetanomilani-4ff6e","topicos":[]}}""").push)
+        assertNull(PainelParser.parseBiblioteca("""{"roteiros":[],"push":"ligado"}""").push)
+        // ida e volta (guardada no celular)
+        assertEquals(p, br.com.caetanomilani.telepromptert3.painel.PushConfig.fromMap(MiniJson.parseObject(MiniJson.stringify(p.toMap()))))
     }
 }
