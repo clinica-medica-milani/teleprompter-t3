@@ -7,11 +7,11 @@
   Assinatura conferida (SHA-256 `8b05f947…4e4c847`). **165 testes JVM, 0 falhas.**
 - Painel (PR #89): lista `{"roteiros":[…]}`, item sem envelope, `id` = 24 hex, `versao` igual na lista e no item,
   404 fora da chave, 401 sem chave. Títulos comparados como o `tpTitulo` do Painel (letras e dígitos, sem acento/caixa).
-- **Push do Painel: PR #90** (https://github.com/drcaetanomilani/painel-caetanomilani/pull/90, branch `teleprompter-push-app`,
-  worktree `/workspace/analise-painel-0009-0010/wt-teleprompter-push`). SEM merge e SEM deploy: exige OK do Caetano.
-  Passos: registrar o app Android no Firebase `caetanomilani-4ff6e` (hoje só há o app WEB), `TP_PUSH_APP_ID`/`TP_PUSH_API_KEY`
-  em `functions/.env`, juntar e publicar `api`. O APK v0.4.3 liga o push sozinho (sem APK novo). O `main` local do painel
-  continua em 73e3e94 (nunca resetar nem dar push nele).
+- **Push do Painel: PUBLICADO em 13/12/2026** (PR #90, merge 8e92754; só a `api`, revisão `painelapi-00093-zih`; etiqueta
+  `publicado-2026-12-13n`). App Android "Teleprompter T3" registrado no Firebase (`1:684769968378:android:7d320baef3c0abff540943`);
+  `TP_PUSH_APP_ID`/`TP_PUSH_API_KEY` em `deploy-main/functions/.env`. Envio de teste ao tópico de teste aceito pelo FCM.
+  O site do painel NÃO foi republicado (só muda 1 frase do guia embutido). Falta ver no celular o "Aviso imediato: ligado" (menu ⚙).
+  O `main` local do painel continua em 73e3e94 (nunca resetar nem dar push nele).
 
 ## v0.4.3 — o que mudou
 - Atualização SEMPRE automática: ao abrir/voltar, a cada 2 min com a tela aberta, worker de 15 min (UPDATE troca o de 1 h)
