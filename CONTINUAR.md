@@ -1,8 +1,17 @@
-# CONTINUAR — Teleprompter T3 (estado em 13/12/2026)
+# CONTINUAR — Teleprompter T3 (estado em 21/12/2026)
+
+## Atualização de 21/12/2026 — repositório na organização (só documentação)
+- O repositório foi transferido de `drcaetanomilani/teleprompter-t3` para **`clinica-medica-milani/teleprompter-t3`**
+  (Enterprise Clinica Medica Milani; continua **Público**). O `origin` local já aponta para
+  `https://github.com/clinica-medica-milani/teleprompter-t3.git`; fetch, tags e Releases v0.4.1–v0.4.3 conferidos.
+  Links antigos de download redirecionam (200), mas daqui em diante usar só o endereço novo.
+- CLAUDE.md e este arquivo atualizados para o endereço novo; não havia workflows (`.github/`) nem URL do GitHub no código do app.
+- Nova regra fixa no CLAUDE.md: toda sessão termina atualizando este `CONTINUAR.md` (sem dados sensíveis) e subindo ao GitHub
+  (push ou PR). Nenhum código, versão ou APK mudou: o app continua na v0.4.3.
 
 ## Onde estamos
 - **Publicada: v0.4.3** (versionCode 15) — GitHub Release "Latest", tag `v0.4.3`.
-  APK: https://github.com/drcaetanomilani/teleprompter-t3/releases/download/v0.4.3/teleprompter-t3-v0.4.3.apk (≈1,76 MB, maior
+  APK: https://github.com/clinica-medica-milani/teleprompter-t3/releases/download/v0.4.3/teleprompter-t3-v0.4.3.apk (≈1,76 MB, maior
   por causa do Firebase Messaging), cópia em `/workspace/teleprompter-desview/releases/` com `notes-v0.4.3.md`.
   Assinatura conferida (SHA-256 `8b05f947…4e4c847`). **165 testes JVM, 0 falhas.**
 - Painel (PR #89): lista `{"roteiros":[…]}`, item sem envelope, `id` = 24 hex, `versao` igual na lista e no item,

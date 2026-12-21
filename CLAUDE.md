@@ -1,7 +1,8 @@
 # CLAUDE.md — Teleprompter T3
 
 App Android (Kotlin + Jetpack Compose + `PrompterView` própria com `Choreographer`/`StaticLayout`) feito sob medida para o
-Dr. Caetano Milani usar no **Desview T3** (tela atrás do vidro + controle Bluetooth HID). Repositório: `drcaetanomilani/teleprompter-t3`.
+Dr. Caetano Milani usar no **Desview T3** (tela atrás do vidro + controle Bluetooth HID). Repositório: `clinica-medica-milani/teleprompter-t3`
+(organização da Enterprise Clinica Medica Milani; antes ficava na conta pessoal `drcaetanomilani`).
 Estado atual e pendências: ver **CONTINUAR.md**. Formato e biblioteca do teleprompter no Painel (só leitura):
 `/workspace/aprovacoes-2026-12-09/deploy-main/functions/shared/teleprompter.js` (`tpValidar`) e `functions/teleprompter-biblioteca.js`.
 
@@ -11,7 +12,13 @@ Estado atual e pendências: ver **CONTINUAR.md**. Formato e biblioteca do telepr
 - **Não tocar:** sessão tmux `prs78`; `/workspace/analise-painel-0009-0010/painel-caetanomilani`. O código do painel em
   `/workspace/aprovacoes-2026-12-09/deploy-main` é **somente leitura** (consultar contrato da API; nunca alterar/deployar o painel,
   DNS, site ou Drive).
-- **Push / tag / Release só quando a tarefa pedir explicitamente** (algumas tarefas pedem só commit local).
+- **Tag / Release só quando a tarefa pedir explicitamente.** Push de mudança de código segue o que a tarefa pedir; mas o
+  registro de andamento SEMPRE sobe ao GitHub no fim da sessão (regra abaixo).
+- **REGRA FIXA DO DR. CAETANO — encerramento de sessão:** toda sessão de trabalho só termina depois de atualizar o arquivo de
+  continuidade do projeto (neste repositório: **`CONTINUAR.md`**) — nunca incluindo senhas, tokens, `.env` ou dados sensíveis —
+  e subir (push ou PR) para o GitHub (`clinica-medica-milani/teleprompter-t3`) antes de encerrar, para que o andamento nunca
+  fique preso só na máquina local ou na pasta `.claude`. Se a tarefa pediu "só commit local" de código, suba o registro por PR
+  (ou pergunte) em vez de empurrar o código para a `main`.
 - **App somente leitura no painel:** rotas usadas: `GET teleprompter` e `GET teleprompter/<id>`; o cliente HTTP só faz GET (garantido em `PainelClient.request` e em teste); nunca chamar
   `GET guia` (grava "lido") nem POST/PATCH/PUT/DELETE. Chave `pa_…` cifrada (AES-256-GCM, Android Keystore), nunca logada.
 - Se a API não trouxer a informação necessária, **parar e descrever as opções** em vez de inventar regra ou fazer N chamadas pesadas.
@@ -34,7 +41,7 @@ $ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs app/build/output
   `notes-vX.Y.Z.md` (português leigo, estilo das anteriores) na mesma pasta, seção "Novidades da vX.Y.Z" no README,
   commit na `main`, `git push`, `git tag -a vX.Y.Z`, `git push origin vX.Y.Z`,
   `gh release create vX.Y.Z <apk> --title "Teleprompter T3 vX.Y.Z" --notes-file <notes> --latest`,
-  e validar `curl -sI -L https://github.com/drcaetanomilani/teleprompter-t3/releases/download/vX.Y.Z/teleprompter-t3-vX.Y.Z.apk` → 200.
+  e validar `curl -sI -L https://github.com/clinica-medica-milani/teleprompter-t3/releases/download/vX.Y.Z/teleprompter-t3-vX.Y.Z.apk` → 200.
 - O tamanho do APK costuma repetir entre versões (preenchimento da assinatura); conferir pelo hash/versionCode, não pelo tamanho.
 
 ## Arquitetura (resumo)
