@@ -8,6 +8,11 @@
 - CLAUDE.md e este arquivo atualizados para o endereço novo; não havia workflows (`.github/`) nem URL do GitHub no código do app.
 - Nova regra fixa no CLAUDE.md: toda sessão termina atualizando este `CONTINUAR.md` (sem dados sensíveis) e subindo ao GitHub
   (push ou PR). Nenhum código, versão ou APK mudou: o app continua na v0.4.3.
+- **Confirmado pelo Dr. Caetano (21/12/2026):**
+  1. Fica valendo o ajuste da regra de push: o andamento (este `CONTINUAR.md`) sobe SEMPRE ao GitHub no fim da sessão;
+     nova versão, tag ou Release só com OK dele.
+  2. Pode continuar citando aqui os NOMES das variáveis `TP_PUSH_APP_ID` e `TP_PUSH_API_KEY` (só os nomes; valores nunca
+     entram no repositório, que é público).
 
 ## Onde estamos
 - **Publicada: v0.4.3** (versionCode 15) — GitHub Release "Latest", tag `v0.4.3`.
