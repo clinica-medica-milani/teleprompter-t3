@@ -31,7 +31,7 @@ PÓS-VÍDEO
     @Test fun formatoCompletoComSecoesVaziasEmTraco() {
         val r = RoteiroFormato.ler(completo)
         assertTrue(r.formatoNovo)
-        assertEquals(listOf("STORY", "PRÉ-VÍDEO", "VÍDEO", "PÓS-VÍDEO"), trechos(r, Tipo.SECAO))
+        assertEquals(listOf("STORY", "CHAMADO", "VÍDEO", "STORY DA NOITE"), trechos(r, Tipo.SECAO))
         assertEquals(3, trechos(r, Tipo.CORTE).size)
         assertTrue(trechos(r, Tipo.CORTE).all { it == RoteiroFormato.CORTE_ROTULO })
         // "-" = seção sem texto: aparece um traço discreto, sem erro
@@ -54,16 +54,16 @@ PÓS-VÍDEO
         val r = RoteiroFormato.ler("STORY\n-\nCORTE\nPRÉ-VÍDEO\n-\nCORTE\nVÍDEO\nTexto do take. //\nCORTE\nPÓS-VÍDEO\n-")
         assertTrue(r.formatoNovo)
         assertTrue(r.texto.contains("VÍDEO\nTexto do take. //\n"))
-        assertTrue(r.texto.endsWith("PÓS-VÍDEO\n—"))
+        assertTrue(r.texto.endsWith("STORY DA NOITE\n—"))
     }
 
     @Test fun variacoesSemAcentoECaixa() {
         val r = RoteiroFormato.ler("story\n-\ncorte\npre-video:\nOi\nCorte\nVideo\nA //\n--- CORTE ---\nPos Video\n-")
-        assertEquals(listOf("STORY", "PRÉ-VÍDEO", "VÍDEO", "PÓS-VÍDEO"), trechos(r, Tipo.SECAO))
+        assertEquals(listOf("STORY", "CHAMADO", "VÍDEO", "STORY DA NOITE"), trechos(r, Tipo.SECAO))
         assertEquals(3, trechos(r, Tipo.CORTE).size)
         assertTrue(r.texto.contains("Oi"))
-        assertEquals("PRÉ-VÍDEO", RoteiroFormato.secao("  Pré Vídeo  "))
-        assertEquals("PÓS-VÍDEO", RoteiroFormato.secao("PÓS-VÍDEO:"))
+        assertEquals("CHAMADO", RoteiroFormato.secao("  Pré Vídeo  "))
+        assertEquals("STORY DA NOITE", RoteiroFormato.secao("PÓS-VÍDEO:"))
         assertEquals(null, RoteiroFormato.secao("Vídeo sobre o sono"))
         assertFalse(RoteiroFormato.isCorte("Corte de cabelo"))
     }
@@ -72,7 +72,7 @@ PÓS-VÍDEO
         val r = RoteiroFormato.ler(completo)
         val alvos = r.inicios.map { i -> r.texto.substring(i).lineSequence().first() }
         assertEquals(
-            listOf("STORY", RoteiroFormato.CORTE_ROTULO, "PRÉ-VÍDEO", RoteiroFormato.CORTE_ROTULO, "VÍDEO", "Jejum não é passar fome. //", "Quando você come, a insulina sobe", RoteiroFormato.CORTE_ROTULO, "PÓS-VÍDEO"),
+            listOf("STORY", RoteiroFormato.CORTE_ROTULO, "CHAMADO", RoteiroFormato.CORTE_ROTULO, "VÍDEO", "Jejum não é passar fome. //", "Quando você come, a insulina sobe", RoteiroFormato.CORTE_ROTULO, "STORY DA NOITE"),
             alvos,
         )
         assertEquals(r.inicios.sorted(), r.inicios)
@@ -132,12 +132,33 @@ PÓS-VÍDEO
 
     @Test fun titulosComparadosComoNoPainel() {
         // o Painel ignora acento, caixa e tudo que não é letra/dígito
-        for (v in listOf("PRE_VIDEO", "pré vídeo", "Pre-Video:", "PRÉ-VÍDEO")) assertEquals(v, "PRÉ-VÍDEO", RoteiroFormato.secao(v))
+        for (v in listOf("PRE_VIDEO", "pré vídeo", "Pre-Video:", "PRÉ-VÍDEO", "CHAMADO", "Chamado:", "chamado")) assertEquals(v, "CHAMADO", RoteiroFormato.secao(v))
+        for (v in listOf("POS_VIDEO", "pós vídeo", "Pos-Video:", "PÓS-VÍDEO", "STORY DA NOITE", "Story da Noite:", "story-da-noite")) assertEquals(v, "STORY DA NOITE", RoteiroFormato.secao(v))
+        assertEquals("STORY", RoteiroFormato.secao("Story:"))
+        assertEquals(null, RoteiroFormato.secao("Chamado para a consulta"))
         assertEquals("VÍDEO", RoteiroFormato.secao("Video:"))
         assertEquals(null, RoteiroFormato.secao("PRE 2 VIDEO"))
         assertEquals(null, RoteiroFormato.secao("STORIES"))
         assertTrue(RoteiroFormato.isCorte("Corte:"))
         assertFalse(RoteiroFormato.isCorte("CORTE 2"))
+    }
+
+    /** Nomes novos (24/12/2026): CHAMADO e STORY DA NOITE; roteiro antigo (PRÉ/PÓS-VÍDEO) abre igual, já com os nomes novos. */
+    @Test fun nomesNovosEAntigosDaoOMesmoResultado() {
+        val novo = completo.replace("PRÉ-VÍDEO", "CHAMADO").replace("PÓS-VÍDEO", "STORY DA NOITE")
+        val rNovo = RoteiroFormato.ler(novo)
+        val rAntigo = RoteiroFormato.ler(completo)
+        assertTrue(rNovo.formatoNovo)
+        assertEquals(rAntigo.texto, rNovo.texto)
+        assertEquals(rAntigo.trechos, rNovo.trechos)
+        assertEquals(rAntigo.inicios, rNovo.inicios)
+        assertFalse(rAntigo.texto.contains("PRÉ-VÍDEO") || rAntigo.texto.contains("PÓS-VÍDEO"))
+        // começar por um dos nomes novos também é formato novo
+        assertTrue(RoteiroFormato.isFormatoNovo("CHAMADO\n-"))
+        assertTrue(RoteiroFormato.isFormatoNovo("Story da Noite\n-"))
+        // mistura (um nome antigo e um novo) também funciona
+        val misto = RoteiroFormato.ler("STORY\n-\nCORTE\nCHAMADO\n-\nCORTE\nVÍDEO\nA //\nCORTE\nPÓS-VÍDEO\n-")
+        assertEquals(listOf("STORY", "CHAMADO", "VÍDEO", "STORY DA NOITE"), trechos(misto, Tipo.SECAO))
     }
 
     @Test fun avisoRespeitaRemoverAnimacoes() {
