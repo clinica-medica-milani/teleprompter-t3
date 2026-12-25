@@ -1,4 +1,16 @@
-# CONTINUAR — Teleprompter T3 (estado em 21/12/2026)
+# CONTINUAR — Teleprompter T3 (estado em 24/12/2026)
+
+## 24/12/2026 — nomes novos das partes do vídeo (branch `feat/nomes-chamado-story-noite`, PR em RASCUNHO)
+- Pedido do Dr. Caetano: `PRÉ-VÍDEO` → **CHAMADO** e `PÓS-VÍDEO` → **STORY DA NOITE** (mesmos nomes do Painel, PR #124 do painel).
+- Mudou só o NOME MOSTRADO (`core/RoteiroFormato`: constantes `CHAMADO` e `STORY_NOITE`; guia "?" do app; comentários).
+  A leitura aceita os nomes antigos e os novos (sem acento, qualquer caixa, com ":" ou hífen), então roteiros já
+  baixados ou salvos e o formato que o Painel ainda grava (PRÉ-VÍDEO/PÓS-VÍDEO no `tpValidar`) abrem igual, já com
+  os nomes novos. Nenhum texto salvo é reescrito; não há ID nem chave de persistência com esses nomes.
+- Testes: 166 testes JVM, 0 falhas (1 teste novo: nomes novos e antigos dão o mesmo resultado); `assembleDebug` OK.
+- **NÃO mesclado, sem versão nova, sem APK.** Falta: OK do Caetano no PR; quando o Painel trocar os títulos no
+  formato do teleprompter (em aberto no PR #124), o app já aceita. "STORY" continua "STORY" (o Painel chama a parte de
+  "Story da Manhã", mas o título no .txt segue STORY) — se o título mudar para "STORY DA MANHÃ", o app precisa aceitar também.
+
 
 ## Atualização de 21/12/2026 — repositório na organização (só documentação)
 - O repositório foi transferido de `drcaetanomilani/teleprompter-t3` para **`clinica-medica-milani/teleprompter-t3`**

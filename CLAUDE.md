@@ -66,7 +66,8 @@ $ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs app/build/output
   `painel/RoteirosWorker` (WorkManager 15 min com rede, UPDATE; `agora()` = consulta única pós-push + `RoteiroNotifier`, canal "roteiros_painel"; "Roteiro novo" abre a tela do Painel).
 - Config por roteiro: `core/ConfigRoteiro` — padrão = chaves antigas de `t3_prefs`; ajuste = JSON por id em
   `t3_config_roteiros`. Só roteiro nunca ajustado segue o padrão; "Voltar ao padrão" nas Configurações do roteiro.
-- Formato do roteiro: `core/RoteiroFormato` (STORY/PRÉ-VÍDEO/VÍDEO/PÓS-VÍDEO, CORTE, takes `//` VISÍVEIS, um parágrafo por linha sem espaço extra (v0.4.1), "-" → "—";
+- Formato do roteiro: `core/RoteiroFormato` (STORY/CHAMADO/VÍDEO/STORY DA NOITE — desde 24/12/2026; os nomes antigos PRÉ-VÍDEO/PÓS-VÍDEO
+  continuam aceitos na leitura e aparecem com o nome novo, sem alterar o texto salvo; CORTE, takes `//` VISÍVEIS, um parágrafo por linha sem espaço extra (v0.4.1), "-" → "—";
   formato antigo inalterado). Usado por `PrompterView.setScript`.
 - `prompter/PrompterActivity` — Gravar e Configurações na MESMA Activity (`core/ScreenNav`); uma única `PrompterView`
   passada entre telas via `PrompterHost` (FrameLayout novo + `removeView` do pai antigo). Guia "?" como camada Compose (não `Dialog`).

@@ -159,7 +159,7 @@ class PrompterView(context: Context) : View(context), Choreographer.FrameCallbac
     // ---------------- Configuração ----------------
 
     fun setScript(text: String) {
-        // v0.4.0: formato novo (STORY / PRÉ-VÍDEO / VÍDEO / PÓS-VÍDEO, CORTE, takes "//") ou antigo — ver core/RoteiroFormato.
+        // v0.4.0: formato novo (STORY / CHAMADO / VÍDEO / STORY DA NOITE — aceita os nomes antigos PRÉ/PÓS-VÍDEO —, CORTE, takes "//") ou antigo — ver core/RoteiroFormato.
         val r = RoteiroFormato.ler(text)
         rawText = r.texto
         val s = SpannableString(rawText)

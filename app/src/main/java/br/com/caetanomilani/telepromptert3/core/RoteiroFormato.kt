@@ -10,18 +10,21 @@ import java.text.Normalizer
  * STORY
  * <narração ou "-">
  * CORTE
- * PRÉ-VÍDEO
+ * CHAMADO          (antes "PRÉ-VÍDEO"; o nome antigo continua aceito)
  * <narração ou "-">
  * CORTE
  * VÍDEO
  * <take 1> //
  * <take 2> //
  * CORTE
- * PÓS-VÍDEO
+ * STORY DA NOITE   (antes "PÓS-VÍDEO"; o nome antigo continua aceito)
  * <narração ou "-">
  * ```
- * - Cabeçalhos (STORY, PRÉ-VÍDEO, VÍDEO, PÓS-VÍDEO) viram rótulos discretos; CORTE vira um separador visível.
- *   Aceita variações sem acento, em qualquer caixa, com ":" ou hífen/espaço ("pre video", "Pós-Vídeo:").
+ * - Cabeçalhos (STORY, CHAMADO, VÍDEO, STORY DA NOITE) viram rótulos discretos; CORTE vira um separador visível.
+ *   Aceita variações sem acento, em qualquer caixa, com ":" ou hífen/espaço ("chamado", "Story da Noite:").
+ *   Nomes novos desde 24/12/2026 (pedido do Caetano, iguais aos do Painel): PRÉ-VÍDEO → CHAMADO e PÓS-VÍDEO → STORY DA NOITE.
+ *   Os nomes antigos continuam aceitos na leitura (roteiros já baixados/salvos e o formato que o Painel ainda grava),
+ *   mas aparecem na tela com o nome novo. O texto salvo não é alterado.
  * - No VÍDEO, cada parágrafo terminado em "//" é um take: aparece como escrito, com o "//" VISÍVEL no fim, e o
  *   parágrafo seguinte começa logo na linha de baixo (sem linha em branco nem rótulo). O começo de cada parágrafo
  *   entra em [Resultado.inicios] (botão B "início do take"), sem nada desenhado.
@@ -48,9 +51,9 @@ object RoteiroFormato {
 
     /** Nome exibido de cada seção. */
     const val STORY = "STORY"
-    const val PRE_VIDEO = "PRÉ-VÍDEO"
+    const val CHAMADO = "CHAMADO"
     const val VIDEO = "VÍDEO"
-    const val POS_VIDEO = "PÓS-VÍDEO"
+    const val STORY_NOITE = "STORY DA NOITE"
     const val CORTE_ROTULO = "─── CORTE ───"
     const val VAZIO_ROTULO = "—"
 
@@ -68,9 +71,9 @@ object RoteiroFormato {
         if (t.isEmpty()) return null
         return when (chave(t)) {
             "STORY" -> STORY
-            "PREVIDEO" -> PRE_VIDEO
+            "CHAMADO", "PREVIDEO" -> CHAMADO          // "PRÉ-VÍDEO" = nome antigo
             "VIDEO" -> VIDEO
-            "POSVIDEO" -> POS_VIDEO
+            "STORYDANOITE", "POSVIDEO" -> STORY_NOITE // "PÓS-VÍDEO" = nome antigo
             else -> null
         }
     }

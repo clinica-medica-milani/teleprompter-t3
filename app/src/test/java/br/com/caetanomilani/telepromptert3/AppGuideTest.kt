@@ -76,7 +76,7 @@ class AppGuideTest {
             "Roteiro atualizado no Painel — o baixado está velho, baixe a nova versão", "Baixar nova versão", "Gravar",
             "Notificações", "Roteiro novo", "nunca precisa tocar para atualizar", "15 minutos", "mesmo com o app fechado", "aviso imediato",
             "some também do celular", "Gravados", "Remover animações", "Sem internet, nada é apagado",
-            "STORY", "PRÉ-VÍDEO", "VÍDEO", "PÓS-VÍDEO", "CORTE", "com o // no fim", "logo na linha de baixo", "\"-\"", "formato antigo",
+            "STORY", "CHAMADO", "VÍDEO", "STORY DA NOITE", "nomes antigos PRÉ-VÍDEO e PÓS-VÍDEO", "CORTE", "com o // no fim", "logo na linha de baixo", "\"-\"", "formato antigo",
             "só LÊ")
             .forEach { assertTrue(it, p.contains(it)) }
     }
