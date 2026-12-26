@@ -28,7 +28,7 @@
 
 ## Onde estamos
 - **Publicada: v0.4.3** (versionCode 15) — GitHub Release "Latest", tag `v0.4.3`.
-  APK: https://github.com/clinica-medica-milani/teleprompter-t3/releases/download/v0.4.3/teleprompter-t3-v0.4.3.apk (≈1,76 MB, maior
+  APK: https://github.com/drcaetanomilani/teleprompter-t3/releases/download/v0.4.3/teleprompter-t3-v0.4.3.apk (≈1,76 MB, maior
   por causa do Firebase Messaging), cópia em `/workspace/teleprompter-desview/releases/` com `notes-v0.4.3.md`.
   Assinatura conferida (SHA-256 `8b05f947…4e4c847`). **165 testes JVM, 0 falhas.**
 - Painel (PR #89): lista `{"roteiros":[…]}`, item sem envelope, `id` = 24 hex, `versao` igual na lista e no item,
