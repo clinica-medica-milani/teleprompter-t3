@@ -1,25 +1,38 @@
-# CONTINUAR — Teleprompter T3 (estado em 24/12/2026)
+# CONTINUAR — Teleprompter T3 (estado em 25/12/2026)
 
-## 24/12/2026 — nomes novos das partes do vídeo (branch `feat/nomes-chamado-story-noite`, PR em RASCUNHO)
+## 25/12/2026 — repositório de volta à conta pessoal; PRs #1 e #2 mesclados
+- O repositório **voltou** da organização `clinica-medica-milani` para a conta pessoal **`drcaetanomilani/teleprompter-t3`**
+  (GitHub Pro; continua **Público**). Usar `drcaetanomilani/teleprompter-t3` em todo git, PR e link.
+  `origin` local = `https://github.com/drcaetanomilani/teleprompter-t3.git`.
+- Mesclados na `main`: **PR #1** (nomes das partes: CHAMADO e STORY DA NOITE, detalhes abaixo) e **PR #2** (endereços do
+  GitHub de volta para `drcaetanomilani`; CLAUDE.md atualizado). CodeQL verde. Nenhum PR de código aberto.
+- CI: verificações rodam no runner self-hosted sob demanda da box (etiqueta `box-runner`); hoje o único job deste repositório é
+  o CodeQL configurado no GitHub (não há `.github/workflows` no repositório). Publicações continuam no GitHub.
+- **Sem versão nova nem APK:** a última publicada segue sendo a **v0.4.3**. A troca CHAMADO/STORY DA NOITE só chega ao
+  celular numa próxima versão (v0.4.4), que depende do OK do Dr. Caetano.
+
+## 24/12/2026 — nomes novos das partes do vídeo (PR #1, mesclado em 25/12/2026)
 - Pedido do Dr. Caetano: `PRÉ-VÍDEO` → **CHAMADO** e `PÓS-VÍDEO` → **STORY DA NOITE** (mesmos nomes do Painel, PR #124 do painel).
 - Mudou só o NOME MOSTRADO (`core/RoteiroFormato`: constantes `CHAMADO` e `STORY_NOITE`; guia "?" do app; comentários).
   A leitura aceita os nomes antigos e os novos (sem acento, qualquer caixa, com ":" ou hífen), então roteiros já
   baixados ou salvos e o formato que o Painel ainda grava (PRÉ-VÍDEO/PÓS-VÍDEO no `tpValidar`) abrem igual, já com
   os nomes novos. Nenhum texto salvo é reescrito; não há ID nem chave de persistência com esses nomes.
 - Testes: 166 testes JVM, 0 falhas (1 teste novo: nomes novos e antigos dão o mesmo resultado); `assembleDebug` OK.
-- **NÃO mesclado, sem versão nova, sem APK.** Falta: OK do Caetano no PR; quando o Painel trocar os títulos no
+- Mesclado na `main` em 25/12/2026 (PR #1); ainda sem versão nova nem APK. Quando o Painel trocar os títulos no
   formato do teleprompter (em aberto no PR #124), o app já aceita. "STORY" continua "STORY" (o Painel chama a parte de
   "Story da Manhã", mas o título no .txt segue STORY) — se o título mudar para "STORY DA MANHÃ", o app precisa aceitar também.
 
 
-## Atualização de 21/12/2026 — repositório na organização (só documentação)
+## Atualização de 21/12/2026 — repositório na organização (só documentação) — HISTÓRICO
+> Desatualizado desde 25/12/2026: o repositório voltou para `drcaetanomilani/teleprompter-t3` (ver acima).
+> Os endereços `clinica-medica-milani` abaixo ficam só como registro do que foi feito em 21/12.
 - O repositório foi transferido de `drcaetanomilani/teleprompter-t3` para **`clinica-medica-milani/teleprompter-t3`**
   (Enterprise Clinica Medica Milani; continua **Público**). O `origin` local já aponta para
   `https://github.com/clinica-medica-milani/teleprompter-t3.git`; fetch, tags e Releases v0.4.1–v0.4.3 conferidos.
-  Links antigos de download redirecionam (200), mas daqui em diante usar só o endereço novo.
+  Links antigos de download redirecionavam (200). (Em 25/12 o repositório voltou para `drcaetanomilani`.)
 - CLAUDE.md e este arquivo atualizados para o endereço novo; não havia workflows (`.github/`) nem URL do GitHub no código do app.
-- Nova regra fixa no CLAUDE.md: toda sessão termina atualizando este `CONTINUAR.md` (sem dados sensíveis) e subindo ao GitHub
-  (push ou PR). Nenhum código, versão ou APK mudou: o app continua na v0.4.3.
+- Nova regra fixa no CLAUDE.md (continua valendo): toda sessão termina atualizando este `CONTINUAR.md` (sem dados sensíveis)
+  e subindo ao GitHub (push ou PR). Nenhum código, versão ou APK mudou: o app continua na v0.4.3.
 - **Confirmado pelo Dr. Caetano (21/12/2026):**
   1. Fica valendo o ajuste da regra de push: o andamento (este `CONTINUAR.md`) sobe SEMPRE ao GitHub no fim da sessão;
      nova versão, tag ou Release só com OK dele.
@@ -30,7 +43,7 @@
 - **Publicada: v0.4.3** (versionCode 15) — GitHub Release "Latest", tag `v0.4.3`.
   APK: https://github.com/drcaetanomilani/teleprompter-t3/releases/download/v0.4.3/teleprompter-t3-v0.4.3.apk (≈1,76 MB, maior
   por causa do Firebase Messaging), cópia em `/workspace/teleprompter-desview/releases/` com `notes-v0.4.3.md`.
-  Assinatura conferida (SHA-256 `8b05f947…4e4c847`). **165 testes JVM, 0 falhas.**
+  Assinatura conferida (SHA-256 `8b05f947…4e4c847`). **165 testes JVM, 0 falhas** (na `main` de hoje, com o PR #1: 166).
 - Painel (PR #89): lista `{"roteiros":[…]}`, item sem envelope, `id` = 24 hex, `versao` igual na lista e no item,
   404 fora da chave, 401 sem chave. Títulos comparados como o `tpTitulo` do Painel (letras e dígitos, sem acento/caixa).
 - **Push do Painel: PUBLICADO em 13/12/2026** (PR #90, merge 8e92754; só a `api`, revisão `painelapi-00093-zih`; etiqueta
